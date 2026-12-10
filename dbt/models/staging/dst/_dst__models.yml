@@ -1,0 +1,65 @@
+version: 2
+
+models:
+  - name: stg_dst__price_index
+    description: DST EJ56 price index, long format, with readable codes and real dates.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments: {combination: [area_code, property_type, measure, quarter_start]}
+    columns:
+      - name: area_code
+        tests: [not_null]
+      - name: area_name
+        description: Label from DST's tableinfo. Null would mean a code missing from the metadata.
+        tests: [not_null]
+      - name: area_level
+        tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [country, region, province]}
+      - name: property_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [house, flat, cottage]}
+      - name: measure
+        tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [index, pct_change_qoq, pct_change_yoy]}
+      - name: quarter_start
+        tests: [not_null]
+      - name: value
+        description: Null where DST reports '..' (not available).
+
+  - name: stg_dst__property_sales
+    description: DST EJEN77 sales counts and average prices, long format, quarterly, by transfer type.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments: {combination: [area_code, property_type, transfer_type, key_figure, quarter_start]}
+    columns:
+      - name: area_code
+        tests: [not_null]
+      - name: area_name
+        tests: [not_null]
+      - name: area_level
+        tests:
+          - accepted_values:
+              arguments: {values: [country, region, province]}
+      - name: property_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [house, flat, cottage]}
+      - name: transfer_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [free_trade, family, other]}
+      - name: key_figure
+        tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [estimated_sales, sales_in_price_calculation, avg_price_dkk_1000, price_pct_of_taxable_value]}
+      - name: quarter_start
+        tests: [not_null]

@@ -12,3 +12,14 @@ __pycache__/
 
 # Local Claude settings
 .claude/settings.local.json
+
+# Secrets (API keys) — never commit
+.env
+.env.*
+
+# dbt / warehouse
+warehouse/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml

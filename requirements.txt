@@ -1,0 +1,8 @@
+# Python 3.12 (dbt does not support 3.15 yet). Install: make setup
+numpy==2.5.5
+scipy==1.18.1
+pillow==13.0.0
+duckdb==2.0.1
+dbt-core==1.12.8
+dbt-duckdb==1.11.1
+sqlfluff==4.6.0

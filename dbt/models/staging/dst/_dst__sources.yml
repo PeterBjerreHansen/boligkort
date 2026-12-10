@@ -1,0 +1,70 @@
+version: 2
+
+sources:
+  - name: dst
+    description: >
+      Danmarks Statistik (StatBank API, api.statbank.dk). Loaded by ingest/load_dst.py as a full
+      refresh; values arrive as text exactly as delivered, with codes rather than labels.
+    schema: raw
+    loaded_at_field: _loaded_at
+    config:
+      freshness:
+        warn_after: {count: 35, period: day}
+        error_after: {count: 100, period: day}
+    tables:
+      - name: dst__ej56
+        description: "EJ56 – Price index for sales of property (2006=100), quarterly, by area and property category."
+        columns:
+          - name: omraade
+            description: Area code (000 = Denmark, 081–085 regions, 01–11 provinces).
+            tests: [not_null]
+          - name: ejendomskate
+            description: Property category code.
+            tests:
+              - accepted_values:
+                  arguments: {values: ['0111', '0801', '2103']}
+          - name: tal
+            description: "Measure code: 100 index, 210 % change q/q, 310 % change y/y."
+            tests:
+              - accepted_values:
+                  arguments: {values: ['100', '210', '310']}
+          - name: tid
+            description: Quarter, e.g. 2025K3.
+            tests: [not_null]
+          - name: indhold
+            description: The value, as text ('..' = not available).
+
+      - name: dst__ejen77
+        description: >
+          EJEN77 – Sales of real property, quarterly, by area, property category and type of transfer.
+          Replaces EJ131 (monthly, regions only), which DST stopped updating after 2025M09.
+        columns:
+          - name: omraade
+            tests: [not_null]
+          - name: ejendomskate
+            description: Loaded for 0111 houses, 2103 owner-occupied flats, 0801 weekend cottages.
+            tests:
+              - accepted_values:
+                  arguments: {values: ['0111', '2103', '0801']}
+          - name: bnoegle
+            description: "Key figure: 1 estimated sales, 2 sales in price calculation, 3 average price (1000 kr), 4 price per m²/ha (farmland only), 5 price in % of taxable value."
+            tests:
+              - accepted_values:
+                  arguments: {values: ['1', '2', '3', '4', '5']}
+          - name: overdrag
+            description: "Type of transfer: 1 ordinary free trade, 2 intra-family, 3 other."
+            tests:
+              - accepted_values:
+                  arguments: {values: ['1', '2', '3']}
+          - name: tid
+            tests: [not_null]
+          - name: indhold
+
+      - name: dst_tables
+        description: Table metadata from DST's tableinfo endpoint, including DST's own last-updated time.
+        config:
+          freshness: null
+      - name: dst_dimension_values
+        description: Code → label for every variable of every loaded table.
+        config:
+          freshness: null

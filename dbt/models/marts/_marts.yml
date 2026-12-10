@@ -1,0 +1,72 @@
+version: 2
+
+models:
+  - name: dim_area
+    description: DST areas (country, regions, provinces) with the region each province belongs to.
+    columns:
+      - name: area_code
+        tests: [unique, not_null]
+      - name: area_level
+        tests:
+          - accepted_values:
+              arguments: {values: [country, region, province]}
+      - name: region_code
+        description: Null only for the whole country.
+        tests:
+          - relationships:
+              arguments: {to: ref('dim_area'), field: area_code}
+
+  - name: fct_price_index_quarterly
+    description: >
+      DST price index (EJ56) per area, property type and quarter. `index_to_latest` rebases the
+      index to the newest quarter and replaces the hand-made calibration.json used by the map.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments: {combination: [area_code, property_type, quarter_start]}
+    columns:
+      - name: area_code
+        tests:
+          - relationships:
+              arguments: {to: ref('dim_area'), field: area_code}
+      - name: price_index
+        tests:
+          - value_between:
+              arguments: {min_value: 5, max_value: 500}
+      - name: index_to_latest
+        tests:
+          - value_between:
+              arguments: {min_value: 0.05, max_value: 3}
+
+  - name: fct_property_sales_quarterly
+    description: >
+      Quarterly number of sales and average sale price per area and property type (DST EJEN77),
+      ordinary free-market sales only (family transfers excluded: their prices are not market prices).
+    data_tests:
+      - unique_combination_of_columns:
+          arguments: {combination: [area_code, property_type, quarter_start]}
+    columns:
+      - name: area_code
+        tests:
+          - relationships:
+              arguments: {to: ref('dim_area'), field: area_code}
+      - name: avg_price_dkk
+        description: >
+          Average price per property in kr (DST publishes thousands). Null when fewer than
+          `min_sales_for_avg_price` (5) sales are behind it, or when DST reports 0.
+        tests:
+          - value_between:
+              arguments: {min_value: 100000, max_value: 25000000}
+      - name: estimated_sales
+        tests:
+          - value_between:
+              arguments: {min_value: 0, max_value: 30000}
+      - name: price_pct_of_taxable_value
+        description: >
+          DST's "purchase sum in percent of taxable value", as delivered. UNIT UNVERIFIED: DST's
+          metadata says 0 decimals, but values of ~1,300–2,000 only make sense as tenths of a percent
+          (≈130–200 % of the frozen public valuation). Check on statbank.dk before using it.
+        tests:
+          - value_between:
+              arguments: {min_value: 20, max_value: 500}
+              config:
+                severity: warn

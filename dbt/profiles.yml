@@ -1,0 +1,8 @@
+# Local DuckDB warehouse. The same models are meant to run on Snowflake later (add a `snowflake` target).
+boligkort:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('BOLIGKORT_DUCKDB', '../warehouse/boligkort.duckdb') }}"
+      threads: 4

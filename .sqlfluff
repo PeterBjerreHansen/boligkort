@@ -1,0 +1,30 @@
+[sqlfluff]
+dialect = duckdb
+templater = jinja
+max_line_length = 120
+# Jinja-heavy macros are linted through the models that use them.
+exclude_rules = AM04, ST06
+
+# Jinja templater with dbt built-ins: lints without a database connection (fast, works in CI).
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = true
+load_macros_from_path = dbt/macros,dbt/tests/generic
+
+[sqlfluff:indentation]
+indent_unit = space
+tab_space_size = 4
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = lower
+[sqlfluff:rules:aliasing.table]
+aliasing = explicit
+[sqlfluff:rules:aliasing.column]
+aliasing = explicit
+[sqlfluff:rules:references.consistent]
+single_table_references = unqualified
+[sqlfluff:rules:references.keywords]
+ignore_words = value

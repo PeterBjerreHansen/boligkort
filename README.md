@@ -61,7 +61,31 @@ province before smoothing, so the map shows "today's level" rather than a mix of
 same smoothing: median error 6–10 % (Copenhagen highest), close to the ~5–6 % per-sale noise built into
 the simulation. Smoothing parameters barely matter at this level; the 2026 adjustment mattered more.
 
-## Run it
+## Data pipeline (dbt)
+
+Real data flows through a small warehouse (DuckDB locally; built to move to Snowflake):
+
+```
+ingest/load_dst.py  ──►  raw.*  ──►  dbt staging (views)  ──►  dbt marts (tables)
+ Danmarks Statistik       as delivered     typed, decoded           fct_price_index_quarterly
+ EJ56, EJEN77             + _loaded_at     stg_dst__*               fct_property_sales_quarterly, dim_area
+```
+
+51 dbt tests: grain, keys, accepted codes, relationships, value ranges, source freshness, recency of
+each time series, and a check that the year-on-year change computed from DST's index matches the
+change DST publishes. Rules for models and tests: [CONVENTIONS.md](CONVENTIONS.md).
+
+```bash
+make setup   # once: Python 3.12 env with dbt-duckdb + sqlfluff (needs uv)
+make all     # load DST -> dbt build (models + tests) -> source freshness -> sqlfluff lint
+make docs    # dbt docs with lineage graph on http://localhost:8081
+```
+
+Findings from real data so far: DST stopped updating EJ131 after 2025M09 (replaced by EJEN77);
+EJEN77's price per m² is only published for farmland; its "price in % of taxable value" looks like
+it is delivered in tenths of a percent despite metadata saying 0 decimals (kept as-is, test warns).
+
+## Run it (map)
 
 ```bash
 # one-time
