@@ -2,10 +2,15 @@
 
 Usage: .venv/bin/python -I scripts/build_dk.py raw/dk build/dk
 
+If build/dk/bbr_homes.csv exists (scripts/export_bbr_homes.py, from the dbt mart), the municipalities
+it covers use BBR's real residential buildings (type, dwelling units, residential area, year built)
+instead of homes guessed from OSM. Sales stay simulated everywhere.
+
 Outputs (in build/dk):
   homes.geojsonseq  one point per building with its simulated sales (input for tippecanoe)
   surface_input.npz sale points + address points in Web Mercator metres (input for render_tiles.py)
 """
+import csv
 import json
 import math
 import os
@@ -25,6 +30,10 @@ SURFACE_YEARS = (2021, 2026)  # the pre-rendered surface uses sales in this peri
 
 TYPE = {"detached": 0, "house": 0, "villa": 0, "bungalow": 0, "farm": 0,
         "semidetached_house": 1, "terrace": 1, "apartments": 2, "residential": 2}
+
+# BBR home kind (seed bbr_anvendelse) -> map type: 0 house, 1 terraced, 2 flats.
+BBR_KIND = {"house": 0, "cottage": 0, "other_dwelling": 0, "townhouse": 1,
+            "apartment": 2, "dorm": 2, "institution": 2}
 
 CPH = (55.6795, 12.5850)
 HOTSPOTS = [  # lat, lon, strength 0..1, radius km  (soft "expensive" areas)
@@ -161,7 +170,7 @@ def main(raw, out, calib_path="raw/dst/calibration.json"):
             addr_lat.append(lat); addr_lon.append(lon)
             addr_meta.append((f'{p["addr:street"]} {p["addr:housenumber"]}',
                               f'{p.get("addr:postcode", "")} {p.get("addr:city", "")}'.strip(),
-                              p.get("addr:municipality", "")))
+                              p.get("addr:municipality", ""), p.get("osak:identifier")))
     print(f"{len(addr_lat)} addresses")
 
     grid = {}
@@ -187,9 +196,15 @@ def main(raw, out, calib_path="raw/dst/calibration.json"):
         x, y = int((lon - LW0) / LRES), int((LN0 - lat) / (LRES * 0.56))
         return int(LUT[y, x]) if 0 <= y < LUT.shape[0] and 0 <= x < LUT.shape[1] else 0
 
+    # Real homes from BBR, where loaded (municipality names as in OSM's addr:municipality).
+    bbr_path = os.path.join(out, "bbr_homes.csv")
+    bbr = list(csv.DictReader(open(bbr_path, encoding="utf-8"))) if os.path.exists(bbr_path) else []
+    bbr_munis = {r["municipality_name"] for r in bbr}
+    print(f"{len(bbr)} BBR homes replace OSM guesses in: {sorted(bbr_munis) or 'none'}")
+
     # ---- Pass 1: place buildings, model price level -------------------------------------------
-    B = []  # (lat, lon, t, levels, label, pc, province, base)
-    n_inferred = 0
+    B = []  # (lat, lon, t, levels, label, pc, province, base, real BBR facts or None)
+    n_inferred = n_replaced = 0
     with open(os.path.join(raw, "res_buildings.geojsonseq")) as f:
         for line in f:
             f_ = json.loads(line.lstrip("\x1e"))
@@ -222,12 +237,36 @@ def main(raw, out, calib_path="raw/dst/calibration.json"):
                 ai = nearest_address(lat, lon)
                 if ai is None:
                     continue
-            label, pc, muni = addr_meta[ai]
+            label, pc, muni, _ = addr_meta[ai]
+            if muni in bbr_munis:
+                n_replaced += 1
+                continue  # BBR has the real homes here
             try:
                 levels = max(1, min(12, int(float(tags.get("building:levels", 4)))))
             except ValueError:
                 levels = 4
-            B.append((lat, lon, t, levels, label, pc, MUNI_PROVINCE.get(muni), price_field(lat, lon)))
+            B.append((lat, lon, t, levels, label, pc, MUNI_PROVINCE.get(muni), price_field(lat, lon), None))
+    if bbr:
+        by_osak = {m[3]: i for i, m in enumerate(addr_meta) if m[2] in bbr_munis and m[3]}
+        n_labelled = 0
+        for r in bbr:
+            lat, lon = float(r["lat"]), float(r["lon"])
+            ai = by_osak.get(r["address_access_id"])  # BBR's husnummer = the DAR id OSM imported
+            if ai is None:
+                ai = nearest_address(lat, lon, max_km=0.1)
+            if ai is None:
+                label, pc = "Address unknown", ""
+            else:
+                label, pc = addr_meta[ai][0], addr_meta[ai][1]
+                n_labelled += 1
+            facts = {"units": max(1, int(r["dwelling_units"] or 1)), "m2": int(r["residential_area_m2"] or 0),
+                     "year": int(r["year_built"]) if r["year_built"] else None}
+            # Buildings with another main use (e.g. shops below flats) have no home kind: go by units.
+            t = BBR_KIND.get(r["home_kind"], 2 if facts["units"] > 2 else 0)
+            levels = max(1, min(12, int(r["floors"] or (4 if t == 2 else 1))))
+            B.append((lat, lon, t, levels, label, pc, MUNI_PROVINCE.get(r["municipality_name"]),
+                      price_field(lat, lon), facts))
+        print(f"  BBR: {len(bbr)} homes added ({n_labelled} with address), {n_replaced} OSM buildings dropped")
     print(f"{len(B)} buildings placed ({n_inferred} inferred from building=yes); "
           f"{sum(b[6] is None for b in B)} without known municipality")
 
@@ -263,15 +302,22 @@ def main(raw, out, calib_path="raw/dst/calibration.json"):
     home_x, home_y, home_t = [], [], []   # every home, sold recently or not (for where colour goes)
     n_s = 0
     with open(os.path.join(out, "homes.geojsonseq"), "w") as fo:
-        for k, (la, lo, t, levels, label, pc, province, _) in enumerate(B):
+        for k, (la, lo, t, levels, label, pc, province, _, facts) in enumerate(B):
             idx = INDEX_BY.get(province or "All Denmark", INDEX_BY["All Denmark"])
             idx = idx.get("flat" if t == 2 else "house") or INDEX_BY["All Denmark"]["flat" if t == 2 else "house"]
             if t == 2:
-                units = max(4, min(48, levels * random.randint(2, 6)))
-                specs = [(int(random.triangular(38, 160, 75)), random.randint(0, levels - 1))
+                if facts:  # real number of flats and average flat size from BBR
+                    units = max(1, min(60, facts["units"]))
+                    avg_m2 = facts["m2"] / facts["units"] if facts["m2"] else 75
+                    sizes = lambda: int(max(20, random.gauss(avg_m2, avg_m2 * 0.2)))
+                else:
+                    units = max(4, min(48, levels * random.randint(2, 6)))
+                    sizes = lambda: int(random.triangular(38, 160, 75))
+                specs = [(sizes(), random.randint(0, levels - 1))
                          for _ in range(max(1, int(units * random.uniform(0.5, 1.1))))]
             else:
-                m2 = int(random.triangular(70, 260, 140 if t == 0 else 110))
+                m2 = (facts["m2"] if facts and 20 <= facts["m2"] <= 1000
+                      else int(random.triangular(70, 260, 140 if t == 0 else 110)))
                 specs = [(m2, None)] * random.choices([1, 2, 3, 4], weights=[45, 35, 15, 5])[0]
             recs = []
             for m2, floor in specs:
@@ -291,6 +337,10 @@ def main(raw, out, calib_path="raw/dst/calibration.json"):
                 sale_x.append(x); sale_y.append(yv); sale_v.append(v); sale_t.append(t)
             props = {"t": t, "a": label, "pc": pc, "s": json.dumps(recs, separators=(",", ":")),
                      "n": len(recs)}
+            if facts:  # real building facts from BBR
+                props.update({"src": "BBR", "u": facts["units"], "m": facts["m2"]})
+                if facts["year"]:
+                    props["y"] = facts["year"]
             if recent:
                 props["v"] = int(sum(recent) / len(recent))
             fo.write(json.dumps({"type": "Feature", "properties": props,

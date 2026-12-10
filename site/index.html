@@ -30,6 +30,7 @@
   #panel { top: 12px; right: 12px; width: 360px; max-height: calc(100% - 24px); overflow: auto; display: none; }
   #panel h2 { font-size: 16px; margin: 0; padding-right: 20px; }
   #panel .sub { color: var(--muted); margin-bottom: 10px; }
+  #panel .sub.bbr { color: #9fd0a8; margin-top: -6px; }
   #panel .close { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--muted); }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; border-bottom: 1px solid var(--line); padding: 4px; }
@@ -88,7 +89,7 @@
   <div id="panelBody"></div>
 </div>
 
-<div id="attribution">Buildings & addresses © OpenStreetMap contributors (ODbL) · Map © OpenFreeMap · Prices are simulated · <a href="copenhagen.html">Copenhagen version</a></div>
+<div id="attribution">Buildings & addresses © OpenStreetMap contributors (ODbL); Aarhus: BBR via Datafordeleren · Map © OpenFreeMap · Prices are simulated · <a href="copenhagen.html">Copenhagen version</a></div>
 
 <script>
 if (!location.protocol.startsWith('http')) {
@@ -190,6 +191,7 @@ function openPanel(p) {
   document.getElementById('panelBody').innerHTML = `
     <h2>${p.a}</h2>
     <div class="sub">${p.pc} · ${TYPE_NAMES[p.t]}${isApt ? '' : ` · ${sales[0][3]} m²`}</div>
+    ${p.src === 'BBR' ? `<div class="sub bbr">From BBR: ${p.y ? `built ${p.y} · ` : ''}${isApt ? `${p.u} homes · ` : ''}${p.m ? `${fmt(p.m)} m² residential` : 'area not registered'}</div>` : ''}
     <div class="kpis">
       <div class="kpi"><b>${rows.length}</b><span>${isApt ? 'apartment sales' : 'sales'} since 2008</span></div>
       ${avgRecent ? `<div class="kpi"><b>${fmt(Math.round(avgRecent / 100) * 100)}</b><span>kr/m², avg. 2024–26</span></div>` : ''}
@@ -201,7 +203,9 @@ function openPanel(p) {
       ${rows.map(s => `<tr><td>${String(s[1]).padStart(2, '0')}/${s[0]}</td>${isApt ? `<td>${s[4] === 0 ? 'Ground' : s[4] + '.'}</td>` : ''}
         <td class="num">${fmt(s[2])}</td><td class="num">${s[3]}</td><td class="num">${fmt(Math.round(s[2] / s[3]))}</td></tr>`).join('')}
     </table>
-    <p class="sub" style="margin-top:10px">Simulated data. In the real version this comes from public sales records + BBR.</p>`;
+    <p class="sub" style="margin-top:10px">${p.src === 'BBR'
+      ? 'The building, its address, size and number of homes are real (BBR). The sales are simulated.'
+      : 'Simulated data. The building is OpenStreetMap; in the real version this comes from BBR + public sales records.'}</p>`;
   document.getElementById('panel').style.display = 'block';
 }
 // Small SVG chart of kr/m² per sale over time.

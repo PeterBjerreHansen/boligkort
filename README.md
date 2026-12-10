@@ -96,7 +96,7 @@ it is delivered in tenths of a percent despite metadata saying 0 decimals (kept 
 ```bash
 # one-time
 brew install osmium-tool tippecanoe
-python3 -m venv .venv && .venv/bin/pip install numpy scipy pillow
+make setup   # Python 3.12 env (needs uv)
 curl -L -o raw/dk/denmark-latest.osm.pbf https://download.geofabrik.de/europe/denmark-latest.osm.pbf
 
 # pipeline (≈20–30 min on a laptop)
@@ -104,6 +104,8 @@ scripts/dk_extract.sh
 osmium tags-filter raw/dk/denmark-latest.osm.pbf wr/landuse -o raw/dk/landuse_all.osm.pbf --overwrite
 osmium export raw/dk/landuse_all.osm.pbf -f geojsonseq --geometry-types=polygon -o raw/dk/landuse_all.geojsonseq --overwrite
 .venv/bin/python -I scripts/prep_landuse.py raw/dk/landuse_all.geojsonseq build/dk
+# optional: real homes from BBR for the municipalities loaded with `make load-bbr` (see dbt pipeline)
+.venv/bin/python -I scripts/export_bbr_homes.py warehouse/boligkort.duckdb build/dk/bbr_homes.csv
 .venv/bin/python -I scripts/build_dk.py raw/dk build/dk
 scripts/render_all.sh
 
