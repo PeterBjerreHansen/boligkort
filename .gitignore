@@ -1,0 +1,14 @@
+# Large or generated data (rebuilt by the pipeline, see README)
+raw/*
+# ...except the small DST calibration data (price index, regional averages)
+!raw/dst/
+build/
+site/tiles/
+site/data.json
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local Claude settings
+.claude/settings.local.json

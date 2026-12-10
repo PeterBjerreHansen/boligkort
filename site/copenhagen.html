@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Price map Copenhagen (demo)</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
+<style>
+  :root { --bg: #ffffff; --fg: #1d2330; --muted: #6b7280; --line: #e5e7eb; --accent: #b4235a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--fg); }
+  #map { position: absolute; inset: 0; }
+  .card { position: absolute; background: var(--bg); border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,.15); padding: 14px 16px; z-index: 2; }
+  #controls { top: 12px; left: 12px; width: 300px; }
+  #controls h1 { font-size: 17px; margin: 0 0 2px; }
+  .sim { display: inline-block; background: #fff4d6; color: #8a5a00; border: 1px solid #f2d48a; border-radius: 6px; padding: 2px 8px; font-size: 12px; margin: 4px 0 10px; }
+  label.small { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .03em; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; background: #fff; padding: 6px 4px; cursor: pointer; font: inherit; color: var(--fg); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--fg); color: #fff; }
+  .years { display: flex; gap: 8px; align-items: center; }
+  .years input { flex: 1; }
+  #yearLabel { font-weight: 600; }
+  #legend { margin-top: 12px; }
+  #legendBar { height: 10px; border-radius: 5px; }
+  .legendTicks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 3px; }
+  #level { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  #panel { top: 12px; right: 12px; width: 360px; max-height: calc(100% - 24px); overflow: auto; display: none; }
+  #panel h2 { font-size: 16px; margin: 0; }
+  #panel .sub { color: var(--muted); margin-bottom: 10px; }
+  #panel .close { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; border-bottom: 1px solid var(--line); padding: 4px 4px; }
+  td { padding: 5px 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  td.num, th.num { text-align: right; }
+  .kpis { display: flex; gap: 10px; margin: 8px 0 12px; }
+  .kpi { flex: 1; background: #f6f7f9; border-radius: 8px; padding: 8px 10px; }
+  .kpi b { display: block; font-size: 16px; }
+  .kpi span { font-size: 11px; color: var(--muted); }
+  #attribution { position: absolute; bottom: 4px; left: 8px; font-size: 11px; color: var(--muted); z-index: 2; background: rgba(255,255,255,.8); padding: 2px 6px; border-radius: 4px; }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(255,255,255,.7); z-index: 5; font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="loading">Loading data…</div>
+
+<div id="controls" class="card">
+  <h1>Price map · Copenhagen</h1>
+  <div class="sim">Demo: buildings are real, all prices are simulated</div>
+
+  <label class="small">Property type</label>
+  <div class="seg" id="typeSeg">
+    <button data-v="all" class="on">All</button>
+    <button data-v="house">Houses</button>
+    <button data-v="apt">Apartments</button>
+  </div>
+
+  <label class="small">Sales period: <span id="yearLabel"></span></label>
+  <div class="years">
+    <input type="range" id="yFrom" min="2008" max="2026" value="2021">
+    <input type="range" id="yTo" min="2008" max="2026" value="2026">
+  </div>
+
+  <div id="legend">
+    <label class="small">Average price per m²</label>
+    <div id="legendBar"></div>
+    <div class="legendTicks" id="legendTicks"></div>
+  </div>
+  <div id="level"></div>
+</div>
+
+<div id="panel" class="card">
+  <button class="close" onclick="closePanel()">×</button>
+  <div id="panelBody"></div>
+</div>
+
+<div id="attribution">Buildings & addresses © OpenStreetMap contributors (ODbL) · Map © OpenFreeMap · Prices are simulated</div>
+
+<script>
+const TYPE_NAMES = ['House', 'Townhouse', 'Apartment building'];
+const fmt = n => n.toLocaleString('da-DK');
+const kr = n => fmt(Math.round(n)) + ' kr.';
+
+// ---- Colour scale (kr/m²), sequential light → dark ----
+const STOPS = [[20000, [255, 245, 200]], [35000, [254, 204, 92]], [50000, [253, 141, 60]],
+               [65000, [227, 26, 28]], [80000, [128, 0, 80]], [95000, [50, 0, 70]]];
+function colorFor(v, alpha = 210) {
+  if (v <= STOPS[0][0]) return [...STOPS[0][1], alpha];
+  for (let i = 1; i < STOPS.length; i++) {
+    if (v <= STOPS[i][0]) {
+      const [v0, c0] = STOPS[i - 1], [v1, c1] = STOPS[i];
+      const t = (v - v0) / (v1 - v0);
+      return [0, 1, 2].map(k => Math.round(c0[k] + t * (c1[k] - c0[k]))).concat(alpha);
+    }
+  }
+  return [...STOPS[STOPS.length - 1][1], alpha];
+}
+document.getElementById('legendBar').style.background =
+  'linear-gradient(to right,' + STOPS.map(s => `rgb(${s[1].join(',')})`).join(',') + ')';
+document.getElementById('legendTicks').innerHTML =
+  STOPS.filter((_, i) => i % 1 === 0).map(s => `<span>${s[0] / 1000}k</span>`).join('');
+
+// ---- State ----
+const state = { type: 'all', yFrom: 2021, yTo: 2026 };
+// Smoothing radius (Gaussian sigma, metres) per zoom band; points take over from POINTS_ZOOM.
+const SMOOTH_LEVELS = [ // [maxZoom, sigma_m]
+  [10.5, 260],
+  [12, 170],
+  [13.5, 110],
+  [99, 70],
+];
+const POINTS_ZOOM = 14.5;   // from here on: individual buildings
+const MIN_EFFECTIVE = 3;    // fade out where fewer than ~3 sales contribute (noise + privacy)
+const SURFACE_ALPHA = 115;   // 0–255: how strongly prices tint the map (low = streets show through)
+const CELL_M = 15;          // grid cell size in metres
+let buildings = [];
+let maskPts = [], maskBase = [0, 0], maskCells = [];  // address points marking built-up areas
+let grid = null;            // { west, east, south, north, W, H, ... }
+let surface = null;         // { avg: Float32Array, eff: Float32Array, image }
+
+function typeOk(t) {
+  return state.type === 'all' || (state.type === 'apt' ? t === 2 : t !== 2);
+}
+function salesInRange(b) {
+  return b.sales.filter(s => s[0] >= state.yFrom && s[0] <= state.yTo);
+}
+
+// ---- Smoothed price surface ----
+// Kernel-weighted average: blur(sum of kr/m²) / blur(count). The blurred count also tells us how
+// much data supports each pixel, which drives transparency.
+const mercY = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+
+function setupGrid() {
+  let w = 180, e = -180, s = 90, n = -90;
+  for (const b of buildings) { w = Math.min(w, b.lon); e = Math.max(e, b.lon); s = Math.min(s, b.lat); n = Math.max(n, b.lat); }
+  const pad = 0.01; w -= pad * 1.8; e += pad * 1.8; s -= pad; n += pad;
+  const mPerDegLon = 111320 * Math.cos((s + n) / 2 * Math.PI / 180);
+  const W = Math.round((e - w) * mPerDegLon / CELL_M);
+  const yS = mercY(s), yN = mercY(n);
+  const H = Math.round((n - s) * 110950 / CELL_M);
+  grid = { west: w, east: e, south: s, north: n, W, H, yS, yN };
+  let dx0 = W, dx1 = 0, dy0 = H, dy1 = 0;  // grid extent of the actual data
+  for (const b of buildings) {
+    b.gx = Math.min(W - 1, Math.floor((b.lon - w) / (e - w) * W));
+    b.gy = Math.min(H - 1, Math.floor((yN - mercY(b.lat)) / (yN - yS) * H)); // row 0 = north
+    dx0 = Math.min(dx0, b.gx); dx1 = Math.max(dx1, b.gx); dy0 = Math.min(dy0, b.gy); dy1 = Math.max(dy1, b.gy);
+  }
+  Object.assign(grid, { dx0, dx1, dy0, dy1 });
+  maskCells = [];
+  for (let j = 0; j < maskPts.length; j += 2) {
+    const lat = maskBase[0] + maskPts[j] / 1e5, lon = maskBase[1] + maskPts[j + 1] / 1e5;
+    const gx = Math.floor((lon - w) / (e - w) * W), gy = Math.floor((yN - mercY(lat)) / (yN - yS) * H);
+    if (gx >= 0 && gx < W && gy >= 0 && gy < H) maskCells.push(gy * W + gx);
+  }
+}
+
+function boxBlur(src, tmp, W, H, r) {  // one horizontal + one vertical running-sum pass
+  const d = 2 * r + 1;
+  for (let y = 0; y < H; y++) {
+    let acc = 0; const o = y * W;
+    for (let x = -r; x <= r; x++) acc += src[o + Math.min(W - 1, Math.max(0, x))] * (x >= 0 && x < W ? 1 : 0);
+    for (let x = 0; x < W; x++) {
+      tmp[o + x] = acc / d;
+      const add = x + r + 1, rem = x - r;
+      if (add < W) acc += src[o + add];
+      if (rem >= 0) acc -= src[o + rem];
+    }
+  }
+  for (let x = 0; x < W; x++) {
+    let acc = 0;
+    for (let y = 0; y <= r && y < H; y++) acc += tmp[y * W + x];
+    for (let y = 0; y < H; y++) {
+      src[y * W + x] = acc / d;
+      const add = y + r + 1, rem = y - r;
+      if (add < H) acc += tmp[add * W + x];
+      if (rem >= 0) acc -= tmp[rem * W + x];
+    }
+  }
+}
+
+function computeSurface(sigmaM) {
+  const { W, H } = grid, N = W * H;
+  const sum = new Float32Array(N), cnt = new Float32Array(N), tmp = new Float32Array(N);
+  // Where homes are, for the mask: all address points when showing everything,
+  // otherwise the buildings of the selected type.
+  const homes = new Float32Array(N);
+  if (state.type === 'all') for (const i of maskCells) homes[i] += 1;
+  for (const b of buildings) {
+    if (!typeOk(b.t)) continue;
+    const i = b.gy * W + b.gx;
+    if (state.type !== 'all') homes[i] += 1;
+    for (const s of b.sales) {
+      if (s[0] < state.yFrom || s[0] > state.yTo) continue;
+      sum[i] += s[2] / s[3]; cnt[i] += 1;
+    }
+  }
+  // Gaussian-smoothed (3 box blurs) copy of sum and count at a given sigma (metres).
+  function smoothed(sigmaM) {
+    const s = sum.slice(), c = cnt.slice(), sg = sigmaM / CELL_M;
+    const r = Math.max(1, Math.round((Math.sqrt(4 * sg * sg + 1) - 1) / 2));
+    for (let k = 0; k < 3; k++) { boxBlur(s, tmp, W, H, r); boxBlur(c, tmp, W, H, r); }
+    return { s, c, k: 2 * Math.PI * sg * sg };  // k: cells under the kernel → counts → sales
+  }
+
+  // Multi-scale estimate: start from a wide average that covers the whole city, then refine
+  // towards finer scales only where there are enough sales to support the detail.
+  const scales = [sigmaM * 8, sigmaM * 4, sigmaM * 2, sigmaM].map(x => Math.min(x, 1600));
+  const avg = new Float32Array(N), eff = new Float32Array(N);
+  let first = true;
+  for (const sc of scales) {
+    const { s, c, k } = smoothed(sc);
+    for (let i = 0; i < N; i++) {
+      if (c[i] <= 1e-9) continue;
+      const v = s[i] / c[i], e = c[i] * k;
+      if (first) { avg[i] = v; eff[i] = e; continue; }
+      const conf = e / (e + 6);           // ~0.5 at 6 supporting sales
+      avg[i] += conf * (v - avg[i]);
+      eff[i] = e;                         // support at the finest scale (for the tooltip)
+    }
+    first = false;
+  }
+
+  // Mask: only paint close to homes, so parks, lakes and water stay clear.
+  // Tighter when zoomed in, a bit looser when zoomed out so it doesn't look speckled.
+  const maskSg = Math.min(90, Math.max(35, sigmaM * 0.35)) / CELL_M;
+  const maskR = Math.max(1, Math.round((Math.sqrt(4 * maskSg * maskSg + 1) - 1) / 2));
+  for (let k = 0; k < 3; k++) boxBlur(homes, tmp, W, H, maskR);
+  const maskK = 2 * Math.PI * maskSg * maskSg;
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d'), img = ctx.createImageData(W, H), px = img.data;
+  for (let i = 0; i < N; i++) {
+    const e = homes[i] * maskK;           // ≈ number of homes nearby
+    let a = Math.min(1, Math.max(0, (e - 0.15) / 1.6));
+    // Also fade towards the edge of the area we have data for, so its straight edges don't show.
+    const x = i % W, y = (i - x) / W;
+    const inside = Math.min(x - grid.dx0, grid.dx1 - x, y - grid.dy0, grid.dy1 - y) * CELL_M;
+    a *= Math.min(1, Math.max(0, inside / 1500));
+    a = a * a * (3 - 2 * a);
+    if (a <= 0.01 || !avg[i]) continue;
+    const col = colorFor(avg[i]);
+    px[i * 4] = col[0]; px[i * 4 + 1] = col[1]; px[i * 4 + 2] = col[2]; px[i * 4 + 3] = Math.round(a * SURFACE_ALPHA);
+  }
+  ctx.putImageData(img, 0, 0);
+  surface = { avg, eff, image: canvas };
+}
+
+function pointData() {
+  const out = [];
+  for (const b of buildings) {
+    if (!typeOk(b.t)) continue;
+    const ss = salesInRange(b);
+    const avg = ss.length ? ss.reduce((a, s) => a + s[2] / s[3], 0) / ss.length : null;
+    out.push({ b, avg, n: ss.length });
+  }
+  return out;
+}
+
+// ---- Map + deck.gl overlay ----
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/positron',
+  center: [12.555, 55.675], zoom: 11.2, minZoom: 9, maxZoom: 18,
+  attributionControl: false,
+});
+map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+const overlay = new deck.MapboxOverlay({
+  interleaved: true,  // draw inside the map so street names stay on top of the colours
+  layers: [],
+  getTooltip: ({ object, layer, bitmap }) => {
+    if (layer && layer.id === 'smooth' && bitmap && surface) {
+      const [x, y] = bitmap.pixel, i = y * grid.W + x;
+      if (!surface.avg[i]) return null;
+      const n = Math.round(surface.eff[i]);
+      return { text: `≈ ${kr(Math.round(surface.avg[i] / 100) * 100)}/m² (smoothed)\n` +
+        (n >= MIN_EFFECTIVE ? `~${n} sales close by` : 'few sales here: estimated from the surrounding area') };
+    }
+    if (!object) return null;
+    if (object.b) return { text: `${object.b.addr}\n` + (object.avg ? `Avg. ${kr(object.avg)}/m² · ${object.n} sales` : 'No sales in period') };
+    return null;
+  },
+});
+map.addControl(overlay);
+
+function firstLabelLayer() {
+  if (!map.isStyleLoaded()) return undefined;
+  const l = map.getStyle().layers.find(x => x.type === 'symbol');
+  return l && l.id;
+}
+map.on('load', () => render(true));
+
+let currentKey = '';
+function render(force = false) {
+  const z = map.getZoom();
+  const sigma = SMOOTH_LEVELS.find(l => z < l[0])[1];
+  const showPts = z >= POINTS_ZOOM;
+  const key = (showPts ? 'pts' : sigma) + JSON.stringify(state);
+  if (!force && key === currentKey) return;
+  currentKey = key;
+  let layers;
+  if (!showPts) {
+    computeSurface(sigma);
+    document.getElementById('level').textContent = `Showing: smoothed prices (radius ~${sigma} m). Zoom in for individual buildings.`;
+    layers = [new deck.BitmapLayer({
+      id: 'smooth', beforeId: firstLabelLayer(), image: surface.image, bounds: [grid.west, grid.south, grid.east, grid.north],
+      pickable: true, textureParameters: { minFilter: 'linear', magFilter: 'linear' },
+      updateTriggers: { image: key },
+    })];
+  } else {
+    document.getElementById('level').textContent = 'Showing: individual buildings. Click one to see its sales history.';
+    layers = [new deck.ScatterplotLayer({
+      id: 'pts', beforeId: firstLabelLayer(), data: pointData(), getPosition: d => [d.b.lon, d.b.lat],
+      getRadius: d => d.b.t === 2 ? 9 : 6, radiusUnits: 'meters', radiusMinPixels: 3, radiusMaxPixels: 14,
+      getFillColor: d => d.avg ? colorFor(d.avg, 235) : [160, 160, 160, 120],
+      stroked: true, getLineColor: [255, 255, 255, 220], lineWidthMinPixels: 1,
+      pickable: true, autoHighlight: true, highlightColor: [30, 30, 30, 200],
+      onClick: ({ object }) => object && openPanel(object.b),
+    })];
+  }
+  overlay.setProps({ layers });
+}
+map.on('zoomend', () => render());
+map.on('zoom', () => render());
+
+// ---- Side panel ----
+function openPanel(b) {
+  const rows = [...b.sales].sort((a, c) => (c[0] * 12 + c[1]) - (a[0] * 12 + a[1]));
+  const isApt = b.t === 2;
+  const recent = rows.filter(s => s[0] >= 2024);
+  const avgRecent = recent.length ? recent.reduce((a, s) => a + s[2] / s[3], 0) / recent.length : null;
+  let change = '';
+  if (!isApt && rows.length > 1) {
+    const pct = (rows[0][2] / rows[1][2] - 1) * 100;
+    change = `<div class="kpi"><b>${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%</b><span>since previous sale (${rows[1][0]})</span></div>`;
+  }
+  document.getElementById('panelBody').innerHTML = `
+    <h2>${b.addr}</h2>
+    <div class="sub">${b.pc} · ${TYPE_NAMES[b.t]}${isApt ? '' : ` · ${b.sales[0][3]} m²`}</div>
+    <div class="kpis">
+      <div class="kpi"><b>${rows.length}</b><span>${isApt ? 'apartment sales' : 'sales'} since 2008</span></div>
+      ${avgRecent ? `<div class="kpi"><b>${fmt(Math.round(avgRecent / 100) * 100)}</b><span>kr/m², avg. 2024–26</span></div>` : ''}
+      ${change}
+    </div>
+    <table>
+      <tr><th>Date</th>${isApt ? '<th>Floor</th>' : ''}<th class="num">Price</th><th class="num">m²</th><th class="num">kr/m²</th></tr>
+      ${rows.map(s => `<tr><td>${String(s[1]).padStart(2, '0')}/${s[0]}</td>${isApt ? `<td>${s[4] === 0 ? 'Ground' : s[4] + '.'}</td>` : ''}
+        <td class="num">${fmt(s[2])}</td><td class="num">${s[3]}</td><td class="num">${fmt(Math.round(s[2] / s[3]))}</td></tr>`).join('')}
+    </table>
+    <p class="sub" style="margin-top:10px">Simulated data. In the real version this comes from public sales records + BBR.</p>`;
+  document.getElementById('panel').style.display = 'block';
+}
+function closePanel() { document.getElementById('panel').style.display = 'none'; }
+
+// ---- Controls ----
+document.querySelectorAll('#typeSeg button').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('#typeSeg button').forEach(x => x.classList.remove('on'));
+  btn.classList.add('on'); state.type = btn.dataset.v; render(true);
+});
+const yFrom = document.getElementById('yFrom'), yTo = document.getElementById('yTo');
+function onYears(e) {
+  let a = +yFrom.value, b = +yTo.value;
+  if (a > b) { if (e.target === yFrom) b = a, yTo.value = b; else a = b, yFrom.value = a; }
+  state.yFrom = a; state.yTo = b;
+  document.getElementById('yearLabel').textContent = a === b ? a : `${a}–${b}`;
+  render(true);
+}
+let yearTimer = null;
+const onYearsDebounced = e => { clearTimeout(yearTimer); yearTimer = setTimeout(() => onYears(e), 120); };
+yFrom.oninput = onYearsDebounced; yTo.oninput = onYearsDebounced;
+document.getElementById('yearLabel').textContent = `${state.yFrom}–${state.yTo}`;
+
+// ---- Load data ----
+fetch('data.json?v=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(d => {
+  buildings = d.b.map(([lat, lon, t, addr, pc, sales]) => ({
+    lat, lon, t, addr, pc, sales,
+  }));
+  maskPts = d.mask || []; maskBase = d.maskBase || [0, 0];
+  setupGrid();
+  document.getElementById('loading').remove();
+  render(true);
+}).catch(err => {
+  const el = document.getElementById('loading');
+  if (!location.protocol.startsWith('http')) {
+    el.innerHTML = 'This page needs the local server. Open <a href="http://localhost:8765/">http://localhost:8765</a>';
+  } else {
+    el.textContent = 'Could not load data: ' + err;
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"boligkort","runtimeExecutable":"python3","runtimeArgs":["-I","scripts/serve.py","8765","site"],"port":8765}]}
