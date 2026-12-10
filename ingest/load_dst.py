@@ -24,12 +24,15 @@ from datetime import datetime, timezone
 import duckdb
 
 API = "https://api.statbank.dk/v1"
-# table id -> optional value filters per variable (default: all values).
+# table id -> optional value filters per variable (default: all values). A filter of None leaves the
+# variable out of the request, so DST returns totals over it (only for variables DST allows to drop).
 TABLES = {
     "EJ56": {},  # Price index for sales of property, quarterly, by province/region x property category
     # Sales of real property, quarterly, by province: number of sales, average price, price per m².
     # (Replaces EJ131, which DST stopped updating after 2025M09.)
     "EJEN77": {"EJENDOMSKATE": ["0111", "2103", "0801"]},
+    # Dwellings by municipality and use, latest year: used to reconcile BBR-based home counts.
+    "BOL101": {"UDLFORH": None, "EJER": None, "OPFØRELSESÅR": None, "Tid": ["(1)"]},
 }
 
 
@@ -65,11 +68,14 @@ def load_table(con, table_id, loaded_at, filters=None):
                     [[table_id, v["id"], column_name(v["id"]), v["text"], x["id"], x["text"], loaded_at]
                      for v in variables for x in v["values"]])
 
+    # BULK is fastest but cannot total over (eliminate) variables; CSV can, with the same layout.
+    eliminates = any(value is None for value in (filters or {}).values())
     body = http_json(f"{API}/data", {
-        "table": table_id, "format": "BULK", "lang": "en", "valuePresentation": "Code",
-        "variables": [{"code": v["id"], "values": (filters or {}).get(v["id"], ["*"])} for v in variables],
+        "table": table_id, "format": "CSV" if eliminates else "BULK", "lang": "en", "valuePresentation": "Code",
+        "variables": [{"code": v["id"], "values": (filters or {}).get(v["id"], ["*"])} for v in variables
+                      if (filters or {}).get(v["id"], ["*"]) is not None],
     })
-    header, _, rest = body.replace("\r\n", "\n").partition("\n")
+    header, _, rest = body.lstrip("\ufeff").replace("\r\n", "\n").partition("\n")
     header = ";".join(column_name(h) for h in header.split(";"))
     target = f"raw.dst__{table_id.lower()}"
     with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8") as f:

@@ -1,0 +1,25 @@
+version: 2
+
+sources:
+  - name: bbr
+    description: >
+      BBR – Bygnings- og Boligregistret via Datafordeleren GraphQL (BBR/v2), loaded by
+      ingest/load_bbr.py per municipality. One row per object, the full node kept as JSON.
+    schema: raw
+    loaded_at_field: _loaded_at
+    config:
+      freshness:
+        warn_after: {count: 35, period: day}
+    tables:
+      - name: bbr__bygning
+        description: Buildings (BBR_Bygning), snapshot at load time.
+        columns:
+          - name: id_lokal_id
+            tests: [unique, not_null]
+          - name: kommunekode
+            tests: [not_null]
+      - name: bbr__enhed
+        description: Units (BBR_Enhed) – homes, shops, offices – snapshot at load time.
+        columns:
+          - name: id_lokal_id
+            tests: [unique, not_null]

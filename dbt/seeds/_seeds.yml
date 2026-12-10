@@ -1,0 +1,23 @@
+version: 2
+
+seeds:
+  - name: bbr_livscyklus
+    description: >
+      BBR status codes (Livscyklus). Transcribed from BBR's code lists (instruks.bbr.dk); a test on
+      the staging models fails if BBR returns a status code that is not in this list.
+    config:
+      column_types: {status_code: varchar}
+    columns:
+      - name: status_code
+        tests: [unique, not_null]
+  - name: bbr_anvendelse
+    description: >
+      BBR use codes (byg021 for buildings, enh020 for units) that are dwellings, with the project's
+      home kind. Other uses (garages, offices, shops, ...) are not homes and are not listed.
+      Transcribed from BBR's code lists; verify against instruks.bbr.dk before relying on edge cases.
+      dst_anvendelse_code maps each use to Danmarks Statistik's category in table BOL101.
+    config:
+      column_types: {anvendelse_code: varchar, dst_anvendelse_code: varchar}
+    columns:
+      - name: anvendelse_code
+        tests: [unique, not_null]

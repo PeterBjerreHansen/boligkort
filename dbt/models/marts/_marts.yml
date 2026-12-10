@@ -70,3 +70,21 @@ models:
               arguments: {min_value: 20, max_value: 500}
               config:
                 severity: warn
+
+  - name: dim_residential_building
+    description: >
+      Buildings that exist today (BBR status built/in force) and contain homes, with number of
+      dwelling units, residential area, year built and UTM32 coordinates. Source: BBR via Datafordeleren.
+    columns:
+      - name: building_id
+        tests: [unique, not_null]
+      - name: dwelling_units
+        tests:
+          - value_between:
+              arguments: {min_value: 0, max_value: 2000}
+      - name: utm32_x
+        description: Missing coordinates would hide the building from the map.
+        tests:
+          - not_null:
+              config:
+                severity: warn

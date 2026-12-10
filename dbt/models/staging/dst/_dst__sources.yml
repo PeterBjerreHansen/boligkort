@@ -60,6 +60,11 @@ sources:
             tests: [not_null]
           - name: indhold
 
+      - name: dst__bol101
+        description: Dwellings by municipality, occupancy and use (latest year only).
+        config:
+          freshness:
+            warn_after: {count: 400, period: day}
       - name: dst_tables
         description: Table metadata from DST's tableinfo endpoint, including DST's own last-updated time.
         config:

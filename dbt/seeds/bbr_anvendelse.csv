@@ -1,0 +1,14 @@
+anvendelse_code,anvendelse_name_da,home_kind,is_dwelling,dst_anvendelse_code
+110,Stuehus til landbrugsejendom,house,true,125
+120,Fritliggende enfamiliehus,house,true,125
+121,Sammenbygget enfamiliehus,house,true,125
+122,Fritliggende enfamiliehus i tæt-lav bebyggelse,house,true,125
+130,"Række-, kæde- eller dobbelthus (udfases)",townhouse,true,130
+131,"Række-, kæde- og klyngehus",townhouse,true,130
+132,Dobbelthus,townhouse,true,130
+140,Etagebolig-bygning eller flerfamiliehus,apartment,true,140
+150,Kollegium,dorm,true,150
+160,Boligbygning til døgninstitution,institution,true,160
+185,Anneks i tilknytning til helårsbolig,annex,false,
+190,Anden bygning til helårsbeboelse,other_dwelling,true,570
+510,Sommerhus,cottage,true,565

@@ -1,0 +1,20 @@
+status_code,status_name_da,status_name_en,is_current
+1,Start,start,false
+2,Projekteret,planned,false
+3,Under opførelse,under construction,false
+4,Sagsgrunddata,case data,false
+5,Oprettet,created,false
+6,Opført,built,true
+7,Gældende,in force,true
+8,Godkendt,approved,false
+9,Afsluttet,ended (demolished or closed),false
+10,Slettet,deleted,false
+11,Fejlkonstateret,registered in error,false
+12,Midlertidig afsluttet,temporarily ended,false
+13,Delvis afsluttet,partly ended,false
+14,Henlagt,shelved,false
+15,Modtaget,received,false
+16,Under behandling,in progress,false
+17,Fejl,error,false
+18,Udført,completed,false
+19,Foreløbig,provisional,false

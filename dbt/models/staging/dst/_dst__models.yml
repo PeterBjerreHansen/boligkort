@@ -63,3 +63,13 @@ models:
               arguments: {values: [estimated_sales, sales_in_price_calculation, avg_price_dkk_1000, price_pct_of_taxable_value]}
       - name: quarter_start
         tests: [not_null]
+
+  - name: stg_dst__dwellings
+    description: Dwellings by municipality (area_code = municipality code without leading zero), use and occupancy.
+    tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination: [area_code, dst_use_code, occupancy_code, stats_year]
+    columns:
+      - name: dwellings
+        tests: [not_null]

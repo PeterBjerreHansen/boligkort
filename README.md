@@ -68,15 +68,21 @@ Real data flows through a small warehouse (DuckDB locally; built to move to Snow
 ```
 ingest/load_dst.py  ──►  raw.*  ──►  dbt staging (views)  ──►  dbt marts (tables)
  Danmarks Statistik       as delivered     typed, decoded           fct_price_index_quarterly
- EJ56, EJEN77             + _loaded_at     stg_dst__*               fct_property_sales_quarterly, dim_area
+ EJ56, EJEN77, BOL101     + _loaded_at     stg_dst__*, stg_bbr__*   fct_property_sales_quarterly, dim_area
+ingest/load_bbr.py                                                  dim_residential_building
+ BBR via Datafordeleren (GraphQL BBR/v2, API key in .env), per municipality
 ```
 
-51 dbt tests: grain, keys, accepted codes, relationships, value ranges, source freshness, recency of
+BBR is checked against Danmarks Statistik: a test compares current dwelling units per municipality
+and use with DST's dwelling count (BOL101) and fails beyond 5%. For Aarhus the gaps are 0.0–1.1%.
+
+87 dbt checks: grain, keys, accepted codes, relationships, value ranges, source freshness, recency of
 each time series, and a check that the year-on-year change computed from DST's index matches the
 change DST publishes. Rules for models and tests: [CONVENTIONS.md](CONVENTIONS.md).
 
 ```bash
 make setup   # once: Python 3.12 env with dbt-duckdb + sqlfluff (needs uv)
+make load-bbr  # BBR for Aarhus (KOMMUNE=0101 for Copenhagen); needs the Datafordeler key
 make all     # load DST -> dbt build (models + tests) -> source freshness -> sqlfluff lint
 make docs    # dbt docs with lineage graph on http://localhost:8081
 ```

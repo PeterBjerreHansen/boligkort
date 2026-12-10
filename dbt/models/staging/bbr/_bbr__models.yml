@@ -1,0 +1,55 @@
+version: 2
+
+models:
+  - name: stg_bbr__bygninger
+    description: BBR buildings, typed. Coordinates in EPSG:25832 (UTM 32N, metres).
+    columns:
+      - name: building_id
+        tests: [unique, not_null]
+      - name: status_code
+        description: BBR life-cycle status (see seed bbr_livscyklus).
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('bbr_livscyklus'), field: status_code}
+      - name: year_built
+        tests:
+          - value_between:
+              arguments: {min_value: 1000, max_value: 2030}
+      - name: total_area_m2
+        tests:
+          - value_between:
+              arguments: {min_value: 0, max_value: 500000}
+      - name: utm32_x
+        description: Easting. Denmark incl. Bornholm spans roughly 440 000–900 000 m.
+        tests:
+          - value_between:
+              arguments: {min_value: 400000, max_value: 900000}
+      - name: utm32_y
+        tests:
+          - value_between:
+              arguments: {min_value: 6000000, max_value: 6450000}
+
+  - name: stg_bbr__enheder
+    description: BBR units (homes, shops, offices ...), typed.
+    columns:
+      - name: unit_id
+        tests: [unique, not_null]
+      - name: building_id
+        description: Every unit belongs to a building in the same load.
+        tests:
+          - not_null:
+              config:
+                where: "status_code = '6'"
+          - relationships:
+              arguments: {to: ref('stg_bbr__bygninger'), field: building_id}
+              config:
+                where: "status_code = '6'"
+      - name: status_code
+        tests:
+          - relationships:
+              arguments: {to: ref('bbr_livscyklus'), field: status_code}
+      - name: residential_area_m2
+        tests:
+          - value_between:
+              arguments: {min_value: 0, max_value: 5000}
