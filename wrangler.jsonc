@@ -1,0 +1,10 @@
+// Cloudflare Worker serving the static page (Pages is now part of Workers).
+// The tile archives are not here: they are in the R2 bucket, too big for Worker assets (25 MB/file).
+// build/deploy is assembled by scripts/deploy.sh: index.html pointed at the bucket, plus data/.
+{
+  "name": "boligkort",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "build/deploy"
+  }
+}

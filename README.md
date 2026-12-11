@@ -1,5 +1,7 @@
 # Boligkort: estimated home values across Denmark
 
+**[Open the live map →](https://boligkort.boligkort.workers.dev)**
+
 A zoomable map of what Danish homes are worth today, built only from open public data. Zoomed out
 you see kr per m² wherever people live; zoomed in, every residential building, with its estimated
 value, where the estimate comes from, and its public valuation history.
@@ -135,13 +137,17 @@ One municipality is enough to try it: `make load-bbr KOMMUNE=0751`, then
 
 The page is static: `index.html`, a JSON file with the accuracy figures, and four PMTiles archives.
 The map reads single tiles from the archives with HTTP range requests, so no tile server is
-needed. Archives go to Cloudflare R2 (free tier: 10 GB, no egress fees), the page to Cloudflare Pages.
+needed. Archives go to Cloudflare R2 (free tier: 10 GB, no egress fees); the page is served as a
+static Cloudflare Worker (`wrangler.jsonc`). Both are free at this size.
 
-One-time setup (Cloudflare dashboard, needs Node for `npx wrangler`):
+One-time setup (needs Node; R2 enabled in the Cloudflare dashboard):
 
-1. R2 → create bucket `boligkort-tiles` → Settings → enable public access (r2.dev URL, or connect
-   a custom domain) → CORS policy: paste the rules from `deploy/r2-cors.json`.
-2. `npx wrangler login`, and `npx wrangler pages project create boligkort --production-branch main`.
+```bash
+npx wrangler login
+npx wrangler r2 bucket create boligkort-tiles
+npx wrangler r2 bucket dev-url enable boligkort-tiles          # prints the public URL
+npx wrangler r2 bucket cors set boligkort-tiles --file deploy/r2-cors.json
+```
 
 Then, after each `make map`:
 

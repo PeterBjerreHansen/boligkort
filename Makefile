@@ -45,7 +45,7 @@ map:              ## Export the marts, render all map tiles and pack them into P
 serve:            ## Serve the map on http://localhost:8765
 	python3 -I scripts/serve.py 8765 site
 
-deploy:           ## Archives to Cloudflare R2, page to Cloudflare Pages (needs TILE_URL; see README "Hosting")
+deploy:           ## Archives to Cloudflare R2, page as a static Worker (needs TILE_URL; see README "Hosting")
 	scripts/deploy.sh
 
 all: load build freshness lint

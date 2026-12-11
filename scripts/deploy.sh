@@ -1,15 +1,13 @@
 #!/bin/bash
-# Publish the map: tile archives to Cloudflare R2, the page to Cloudflare Pages.
+# Publish the map: tile archives to Cloudflare R2, the page as a static Cloudflare Worker.
 #
 # Needs: Node (for npx wrangler), `npx wrangler login` once, and these settings:
 #   R2_BUCKET      R2 bucket name                          (default boligkort-tiles)
 #   TILE_URL       the bucket's public URL, no trailing /  (r2.dev URL or a custom domain)
-#   PAGES_PROJECT  Cloudflare Pages project name           (default boligkort)
-# One-time bucket setup: see the "Hosting" section of the README.
+# One-time setup: see the "Hosting" section of the README. Worker name and settings: wrangler.jsonc.
 # Run from the project root after `make map`.
 set -euo pipefail
 R2_BUCKET=${R2_BUCKET:-boligkort-tiles}
-PAGES_PROJECT=${PAGES_PROJECT:-boligkort}
 : "${TILE_URL:?set TILE_URL to the public URL of the bucket, e.g. https://pub-xxxx.r2.dev}"
 WRANGLER="npx --yes wrangler@4"
 
@@ -28,4 +26,4 @@ sed "s#<meta name=\"tile-base\" content=\"pmtiles/\">#<meta name=\"tile-base\" c
   site/index.html > "$OUT/index.html"
 grep -q "content=\"$TILE_URL/\"" "$OUT/index.html"   # fail if the placeholder was not replaced
 cp site/data/accuracy.json "$OUT/data/"
-$WRANGLER pages deploy "$OUT" --project-name "$PAGES_PROJECT" --branch main
+$WRANGLER deploy

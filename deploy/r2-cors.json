@@ -1,9 +1,13 @@
-[
-  {
-    "AllowedOrigins": ["*"],
-    "AllowedMethods": ["GET", "HEAD"],
-    "AllowedHeaders": ["range", "if-match"],
-    "ExposeHeaders": ["etag", "content-range", "content-length"],
-    "MaxAgeSeconds": 86400
-  }
-]
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": ["*"],
+        "methods": ["GET", "HEAD"],
+        "headers": ["range", "if-match"]
+      },
+      "exposeHeaders": ["etag", "content-range", "content-length"],
+      "maxAgeSeconds": 86400
+    }
+  ]
+}
