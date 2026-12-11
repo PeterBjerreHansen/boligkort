@@ -1,0 +1,32 @@
+# Lint, then build every dbt model and run every test on a one-municipality sample.
+# Danmarks Statistik is loaded live (open API); BBR and valuations come from ci/sample/
+# (ingest/sample.py), so CI needs no Datafordeler key. Tests tagged `national` compare against
+# country- or province-wide figures and only run on the full load (make build).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"   # weekly: catches changes in Danmarks Statistik's API or data
+  workflow_dispatch:
+
+jobs:
+  dbt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BOLIGKORT_DUCKDB: ${{ github.workspace }}/warehouse/ci.duckdb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: Lint, load sample, dbt build
+        run: make ci

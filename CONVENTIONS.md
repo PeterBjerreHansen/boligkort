@@ -42,6 +42,9 @@ explicit aliases, one select target per line, CTEs instead of subqueries. Stagin
   accuracy drops below a threshold or below a naive baseline (`assert_nearby_estimates_beat_baseline`,
   `assert_index_rollforward_is_accurate`). Hold out whole areas or later periods, not random rows,
   so neighbours or the future cannot leak into the training data.
+- Tests that compare against country- or province-wide figures (DST totals, province baselines) are
+  tagged `national`: they only make sense on the full load, so CI (`make ci`, one-municipality
+  sample) excludes them. Everything else must pass on the sample too.
 
 ## Source-specific rules
 

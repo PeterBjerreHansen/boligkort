@@ -4,7 +4,7 @@ PY := .venv/bin/python
 DBT := cd dbt && ../.venv/bin/dbt
 WORKERS ?= 4
 
-.PHONY: setup load load-bbr load-national load-valuations build test freshness lint docs osm map serve deploy all
+.PHONY: setup load load-bbr load-national load-valuations build test freshness lint docs osm map serve deploy ci all
 
 setup:            ## Create the Python 3.12 environment (needs uv)
 	uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
@@ -47,5 +47,12 @@ serve:            ## Serve the map on http://localhost:8765
 
 deploy:           ## Archives to Cloudflare R2, page as a static Worker (needs TILE_URL; see README "Hosting")
 	scripts/deploy.sh
+
+ci:               ## What CI runs: lint, DST + the committed sample, dbt build without national-only tests
+	mkdir -p warehouse
+	$(MAKE) lint
+	$(PY) -I ingest/load_dst.py
+	$(PY) -I ingest/sample.py load
+	$(DBT) build --profiles-dir . --exclude tag:national
 
 all: load build freshness lint

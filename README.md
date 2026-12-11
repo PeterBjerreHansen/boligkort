@@ -1,5 +1,7 @@
 # Boligkort: estimated home values across Denmark
 
+[![ci](https://github.com/PeterBjerreHansen/boligkort/actions/workflows/ci.yml/badge.svg)](https://github.com/PeterBjerreHansen/boligkort/actions/workflows/ci.yml)
+
 **[Open the live map →](https://boligkort.boligkort.workers.dev)**
 
 A zoomable map of what Danish homes are worth today, built only from open public data. Zoomed out
@@ -105,6 +107,12 @@ province (warns on large gaps); BBR placeholder values (negative areas, year 0, 
 cleaned in staging; every model has grain, key, range and relationship tests. Rules for models and
 tests: [CONVENTIONS.md](CONVENTIONS.md).
 
+**CI** (GitHub Actions, `make ci`): on every push and pull request, and weekly, lint the SQL, load
+Danmarks Statistik live, load a committed one-municipality sample of the Datafordeler tables
+(`ci/sample/`, Rødovre, 7 MB, made with `ingest/sample.py export`), and run `dbt build`. CI needs
+no API key. Tests that compare against country- or province-wide figures are tagged `national`
+and only run on the full load.
+
 **The map.** The colour is pre-rendered: each pixel is a multi-scale kernel average of the estimates
 of nearby homes, painted only inside residential areas and around homes (never on parks, fields or
 water), with sharp edges. From zoom 14.5 each building is a dot; dots with a gold ring are estimated
@@ -121,7 +129,7 @@ echo "DATAFORDELER_API_KEY=..." > .env     # git-ignored; personal keys expire a
 make load                # Danmarks Statistik
 make load-national       # BBR + property links for all municipalities (~2-3 h, resumable)
 make load-valuations     # all valuations since 2020 (~20 min)
-make build               # dbt: 155 models and tests, incl. evaluations (~3 min)
+make build               # dbt: 156 models and tests, incl. evaluations (~3 min)
 make lint
 
 curl -L -o raw/dk/denmark-latest.osm.pbf https://download.geofabrik.de/europe/denmark-latest.osm.pbf

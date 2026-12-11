@@ -1,3 +1,4 @@
+{{ config(tags=['national']) }}
 -- Reconciliation: current dwelling units in BBR vs Danmarks Statistik's count (BOL101) for the whole
 -- country, per main use category. DST builds BOL101 from BBR, so a gap beyond 2% means our status or
 -- use filters are wrong. (DST counts once a year; BBR is today's snapshot.)
