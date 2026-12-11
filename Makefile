@@ -4,7 +4,10 @@ PY := .venv/bin/python
 DBT := cd dbt && ../.venv/bin/dbt
 WORKERS ?= 4
 
-.PHONY: setup load load-bbr load-national load-valuations build test freshness lint docs osm map serve deploy ci all
+.PHONY: help setup load load-bbr load-national load-valuations build freshness lint docs osm map serve deploy ci all
+
+help:             ## List the commands
+	@grep -E '^[a-z-]+: +##' $(MAKEFILE_LIST) | sed -E 's/: +## /\t/' | expand -t 18
 
 setup:            ## Create the Python 3.12 environment (needs uv)
 	uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt

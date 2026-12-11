@@ -101,10 +101,11 @@ nearest valued *buildings* of the same kind, with a bandwidth that adapts to den
 a size and age adjustment (bigger houses cost less per m²). Where no valued building of the same kind
 is near, the estimate falls back to all kinds, shifted by the province's typical gap between kinds.
 
-**Checks along the way.** BBR's home counts are reconciled with DST's dwelling statistics per
-municipality and kind (fails beyond 5%); estimates are compared with DST's average sale prices per
-province (warns on large gaps); BBR placeholder values (negative areas, year 0, coordinate 0,0) are
-cleaned in staging; every model has grain, key, range and relationship tests. Rules for models and
+**Checks along the way.** BBR's home counts are reconciled with DST's dwelling statistics (fails
+beyond 2% nationally per kind of home, warns beyond 5% per municipality); average estimates must be
+within −20% / +25% of DST's average sale prices per province; BBR placeholder values (negative
+areas, year 0, coordinate 0,0) are cleaned in staging; every model has grain, key, range and
+relationship tests. Rules for models and
 tests: [CONVENTIONS.md](CONVENTIONS.md).
 
 **CI** (GitHub Actions, `make ci`): on every push and pull request, and weekly, lint the SQL, load
@@ -135,10 +136,11 @@ make lint
 curl -L -o raw/dk/denmark-latest.osm.pbf https://download.geofabrik.de/europe/denmark-latest.osm.pbf
 make osm                 # address labels + land use
 make map                 # export + render tiles + pack archives (~30-45 min)
-python3 -I scripts/serve.py 8765 site      # http://localhost:8765
+make serve               # http://localhost:8765
 ```
 
-One municipality is enough to try it: `make load-bbr KOMMUNE=0751`, then
+To try the dbt project without an API key, `make ci` builds everything on the committed Rødovre
+sample. One full municipality with a key: `make load-bbr KOMMUNE=0751`, then
 `.venv/bin/python -I ingest/load_vur.py links --kommune 0751` and `make load-valuations`.
 
 ## Hosting
@@ -175,6 +177,20 @@ TILE_URL=https://pub-xxxx.r2.dev make deploy
   is only published for farmland.
 - **Historical BBR records carry placeholders** (negative areas, build year 1 or 12, coordinate 0,0).
 - **The service drops connections under load** (incomplete reads), so the client retries them.
+
+## Data and privacy (GDPR)
+
+- **Only public data.** Building facts come from BBR, valuations from Vurderingsstyrelsen (which
+  publishes them per address on vurderingsportalen.dk), price levels from Danmarks Statistik.
+- **No people.** No owner names, CPR numbers or owner register data, and no individual sale prices.
+  The map shows buildings and values, not who lives there.
+- **Still personal data in the GDPR sense.** A value tied to the address of a single-family home can
+  identify its owner. So the map shows no more per address than the authority already publishes,
+  plus a clearly labelled estimate; it is a demonstration, not a service.
+- **No tracking.** The site sets no cookies and loads no analytics. Its only requests are to the
+  map basemap (OpenFreeMap), the MapLibre/PMTiles libraries (unpkg) and the tile archives (Cloudflare R2).
+- **Removal on request.** If an owner asks, their building can be dropped from the export and the
+  tiles re-rendered (a manual step today).
 
 ## Limitations
 
