@@ -14,9 +14,14 @@ models:
     staging:
       +schema: staging
       +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
     marts:
       +schema: marts
       +materialized: table
+      evaluation:
+        +schema: evaluation
 
 flags:
   send_anonymous_usage_stats: false

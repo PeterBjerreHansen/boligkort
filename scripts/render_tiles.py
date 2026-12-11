@@ -29,7 +29,7 @@ CRISP_FROM_Z = 6              # from this zoom: sharp edges from OSM residential
 SS = 2                         # supersampling for anti-aliased polygon edges
 FALLBACK_M = 30                # kernel for 'there is a home here' outside residential areas
 # Continuous colour scale (kr/m²), interpolated in log space between these anchors — must match site/index.html
-ANCHORS = np.array([8000, 10000, 12500, 15000, 17500, 20000, 23000, 26000, 30000, 35000, 40000, 47000, 55000, 65000, 80000])
+ANCHORS = np.array([6000, 7300, 9000, 11000, 13500, 16500, 20000, 24500, 30000, 36500, 44500, 54500, 66500, 81500, 100000])
 LOG_ANCHORS = np.log(ANCHORS)
 COLORS = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in
                    ['#5e3c99', '#3f4fb0', '#2f7ec2', '#2aa0b8', '#3fb59a', '#7cc98a', '#b9df8b', '#e8f19a',

@@ -1,0 +1,24 @@
+version: 2
+
+sources:
+  - name: vur
+    description: >
+      Public property valuations (Vurderingsportalen's register, VUR/v2) via Datafordeleren,
+      loaded by ingest/load_vur.py. Valuations are loaded for the whole country from 2020 on;
+      the BFE cross-reference per municipality, for the BFE numbers BBR knows there.
+    schema: raw
+    loaded_at_field: _loaded_at
+    config:
+      freshness:
+        warn_after: {count: 60, period: day}
+    tables:
+      - name: vur__ejendomsvurdering
+        description: One row per valuation (property x valuation year x revision).
+        columns:
+          - name: id
+            tests: [unique, not_null]
+      - name: vur__bfe_krydsreference
+        description: Links a property's BFE number to each of its valuations.
+        columns:
+          - name: id
+            tests: [not_null]

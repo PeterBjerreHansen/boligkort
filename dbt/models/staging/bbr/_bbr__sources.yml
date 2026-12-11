@@ -23,3 +23,29 @@ sources:
         columns:
           - name: id_lokal_id
             tests: [unique, not_null]
+      - name: bbr__ejendomsrelation
+        description: >
+          BBR's properties (BBR_Ejendomsrelation): one per BFE number - a whole property, an
+          owner-occupied flat, or a building on leased land. Loaded by ingest/load_vur.py.
+        columns:
+          - name: id_lokal_id
+            tests:
+              - not_null
+              - unique:
+                  # Nationally, 2 properties come under two municipalities; staging keeps one.
+                  config: {severity: warn}
+      - name: bbr__grund
+        description: Plots (BBR_Grund), linking buildings to the property they stand on.
+        columns:
+          - name: id_lokal_id
+            tests: [unique, not_null]
+      - name: bbr__enhed_ejendomsrelation
+        description: Units that are owner-occupied flats -> that flat's property.
+        columns:
+          - name: id_lokal_id
+            tests: [unique, not_null]
+      - name: bbr__bygning_ejendomsrelation
+        description: Buildings on leased land -> that building's own property.
+        columns:
+          - name: id_lokal_id
+            tests: [unique, not_null]

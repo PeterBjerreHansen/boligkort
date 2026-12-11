@@ -88,3 +88,25 @@ models:
           - not_null:
               config:
                 severity: warn
+
+  - name: fct_home_value
+    description: >
+      Every home that exists today with an estimated value at the latest quarter's price level:
+      its share of the public valuation rolled forward with DST's price index, or - without a
+      valuation - kr/m² predicted from nearby valued buildings. See eval_* for how accurate each is.
+    columns:
+      - name: unit_id
+        tests: [unique, not_null]
+      - name: estimate_source
+        tests:
+          - accepted_values:
+              arguments: {values: [own_valuation, nearby_valuations]}
+      - name: estimated_krm2
+        tests:
+          - not_null:
+              config:
+                where: "utm32_x is not null"
+          - value_between:
+              arguments: {min_value: 1000, max_value: 300000}
+  - name: fct_property_valuations
+    description: Public owner-home valuations per property (BFE) and year, for the map's history panel.

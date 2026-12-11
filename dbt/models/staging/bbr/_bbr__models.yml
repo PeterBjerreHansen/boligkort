@@ -50,6 +50,38 @@ models:
           - relationships:
               arguments: {to: ref('bbr_livscyklus'), field: status_code}
       - name: residential_area_m2
+        description: >
+          Usually one home. Care homes and similar institutions can be registered as a single unit
+          of several thousand m² (e.g. 7,582 m² in Copenhagen), hence the wide upper bound.
         tests:
           - value_between:
-              arguments: {min_value: 0, max_value: 5000}
+              arguments: {min_value: 0, max_value: 20000}
+              config:
+                where: "status_code = '6'"
+  - name: stg_bbr__properties
+    columns:
+      - name: property_relation_id
+        tests: [unique, not_null]
+      - name: property_type
+        tests:
+          - accepted_values:
+              arguments: {values: [whole_property, building_on_leased_land, owner_flat]}
+      - name: bfe_number
+        description: Null for a handful of historical records only.
+        tests:
+          - not_null:
+              config:
+                where: "status_code = '7'"
+                severity: warn
+  - name: stg_bbr__plots
+    columns:
+      - name: plot_id
+        tests: [unique, not_null]
+  - name: stg_bbr__unit_property_links
+    columns:
+      - name: unit_id
+        tests: [not_null]
+  - name: stg_bbr__building_property_links
+    columns:
+      - name: building_id
+        tests: [not_null]

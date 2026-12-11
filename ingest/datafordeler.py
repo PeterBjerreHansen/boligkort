@@ -8,6 +8,7 @@
 Personal API keys expire after 14 days; a 401 with errorCode DAF-AUTH-0005 usually means
 the key is new (allow ~15 minutes), expired, or mistyped.
 """
+import http.client
 import json
 import os
 import time
@@ -41,7 +42,7 @@ class Client:
     def _mask(self, text):
         return text.replace(self.key, "[API-KEY]")
 
-    def query(self, query, retries=5):
+    def query(self, query, retries=6):
         data = json.dumps({"query": query}).encode()
         for attempt in range(retries):
             req = urllib.request.Request(f"{self.url}?apiKey={self.key}", data=data,
@@ -55,7 +56,10 @@ class Client:
                     time.sleep(2 ** attempt * 2)
                     continue
                 raise DatafordelerError(f"HTTP {e.code} from {self.url}: {msg}") from None
-            except (urllib.error.URLError, TimeoutError) as e:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException,
+                    json.JSONDecodeError) as e:
+                # Includes responses cut off mid-stream (IncompleteRead), which the service
+                # produces now and then under load.
                 if attempt < retries - 1:
                     time.sleep(2 ** attempt * 2)
                     continue
@@ -64,13 +68,17 @@ class Client:
                 raise DatafordelerError(self._mask(json.dumps(body["errors"], ensure_ascii=False))[:800])
             return body["data"]
 
-    def paginate(self, entity, fields, where, at_time, page_size=1000):
-        """Yield every node of `entity` matching `where` as it was at `at_time` (ISO timestamp)."""
+    def paginate(self, entity, fields, where, at_time=None, page_size=1000):
+        """Yield every node of `entity` matching `where`.
+
+        Bitemporal registers (BBR, DAR) need `at_time` (ISO timestamp) and return the data as it
+        was then. Registers without bitemporality (VUR) reject those arguments: pass at_time=None.
+        """
         after = None
+        when = f', virkningstid: "{at_time}", registreringstid: "{at_time}"' if at_time else ""
         while True:
             cursor = f', after: "{after}"' if after else ""
-            q = (f'{{ {entity}(first: {page_size}{cursor}, virkningstid: "{at_time}", '
-                 f'registreringstid: "{at_time}", where: {where}) '
+            q = (f'{{ {entity}(first: {page_size}{cursor}{when}, where: {where}) '
                  f'{{ pageInfo {{ hasNextPage endCursor }} nodes {{ {fields} }} }} }}')
             page = self.query(q)[entity]
             yield from page["nodes"]

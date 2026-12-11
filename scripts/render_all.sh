@@ -1,12 +1,14 @@
 #!/bin/bash
-# Render all surface variants + building tiles. Run from the boligkort-demo folder.
-# Needs build/dk/landuse.pkl from scripts/prep_landuse.py (sharp edges from OSM residential areas).
+# Render the price surface (all homes, houses, flats) and the building tiles from build/map.
+# Inputs: scripts/export_map_data.py (from the dbt marts) and build/map/landuse.pkl (prep_landuse.py).
+# Run from the project root. ~30-45 min for all of Denmark.
 set -euo pipefail
 PY=.venv/bin/python
-$PY -I scripts/render_tiles.py build/dk/surface_input.npz site/tiles/price 6 14 all
-$PY -I scripts/render_tiles.py build/dk/surface_input.npz site/tiles/price-house 6 14 house
-$PY -I scripts/render_tiles.py build/dk/surface_input.npz site/tiles/price-apt 6 14 apt
+IN=build/map/surface_input.npz
+$PY -I scripts/render_tiles.py $IN site/tiles/price 6 14 all
+$PY -I scripts/render_tiles.py $IN site/tiles/price-house 6 14 house
+$PY -I scripts/render_tiles.py $IN site/tiles/price-apt 6 14 apt
 tippecanoe -e site/tiles/homes -l homes -Z14 -z14 --no-tile-compression --no-tile-size-limit \
-  --no-feature-limit --force -q build/dk/homes.geojsonseq
+  --no-feature-limit --force -q build/map/homes.geojsonseq
 du -sh site/tiles/*
 date +%s > site/tiles/version.txt

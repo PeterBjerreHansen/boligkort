@@ -21,3 +21,18 @@ seeds:
     columns:
       - name: anvendelse_code
         tests: [unique, not_null]
+  - name: dk_municipality_province
+    description: >
+      Danish municipality code (4 digits, as in BBR) -> DST province (landsdel, 01-11), the level
+      at which DST publishes the price index (EJ56) and sale prices (EJEN77). Fixed since the 2007
+      municipal reform. 98 municipalities plus Christiansø (0411), which DST counts with Bornholm.
+    config:
+      column_types: {municipality_code: varchar, province_code: varchar}
+    columns:
+      - name: municipality_code
+        tests: [unique, not_null]
+      - name: province_code
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_area'), field: area_code}

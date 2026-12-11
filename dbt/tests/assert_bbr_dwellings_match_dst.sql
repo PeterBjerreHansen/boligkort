@@ -1,6 +1,6 @@
--- Reconciliation: current dwelling units in BBR vs Danmarks Statistik's count (BOL101), per loaded
--- municipality and main use category. DST builds BOL101 from BBR, so large gaps mean our status or
--- use filters are wrong. Tolerance 5% (DST counts once a year; BBR is today's snapshot).
+-- Reconciliation: current dwelling units in BBR vs Danmarks Statistik's count (BOL101) for the whole
+-- country, per main use category. DST builds BOL101 from BBR, so a gap beyond 2% means our status or
+-- use filters are wrong. (DST counts once a year; BBR is today's snapshot.)
 with bbr as (
     select
         enheder.municipality_code,
@@ -20,17 +20,24 @@ dst as (
         sum(dwellings) as dst_dwellings
     from {{ ref('stg_dst__dwellings') }}
     group by all
+),
+
+matched as (
+    select
+        bbr.dst_use_code,
+        sum(bbr.bbr_dwellings) as bbr_dwellings,
+        sum(dst.dst_dwellings) as dst_dwellings
+    from bbr
+    inner join dst
+        on bbr.municipality_code = dst.municipality_code and bbr.dst_use_code = dst.dst_use_code
+    where bbr.dst_use_code in ('125', '130', '140', '150')
+    group by bbr.dst_use_code
 )
 
 select
-    bbr.municipality_code,
-    bbr.dst_use_code,
-    bbr.bbr_dwellings,
-    dst.dst_dwellings,
-    round(bbr.bbr_dwellings / dst.dst_dwellings - 1, 3) as relative_gap
-from bbr
-inner join dst
-    on bbr.municipality_code = dst.municipality_code and bbr.dst_use_code = dst.dst_use_code
-where
-    bbr.dst_use_code in ('125', '130', '140', '150')
-    and abs(bbr.bbr_dwellings / dst.dst_dwellings - 1) > 0.05
+    dst_use_code,
+    bbr_dwellings,
+    dst_dwellings,
+    round(bbr_dwellings / dst_dwellings - 1, 4) as relative_gap
+from matched
+where abs(bbr_dwellings / dst_dwellings - 1) > 0.02

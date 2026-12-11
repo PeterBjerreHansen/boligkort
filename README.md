@@ -1,142 +1,155 @@
-# Price map Denmark (demo)
+# Boligkort: estimated home values across Denmark
 
-A zoomable map of Danish housing prices. Zoomed out you see a smooth price surface (kr/m²) painted
-only where people live; zoomed in you see individual buildings and can open their sales history.
+A zoomable map of what Danish homes are worth today, built only from open public data. Zoomed out
+you see kr per m² wherever people live; zoomed in, every residential building, with its estimated
+value, where the estimate comes from, and its public valuation history.
 
-> **Status: demo.** Buildings, addresses, price *trends* and regional price *levels* are real public
-> data. **Individual sales and prices are simulated** until real sales data (Datafordeleren) is plugged in.
+Under the map is a small data warehouse: loaders for three public sources, a dbt project that
+links them (staging → intermediate → marts), and evaluations that test the estimates on data the
+method has not seen. dbt tests fail the build if the estimates get worse.
 
-## What is real and what is simulated
+## Where the numbers come from
 
-| Part | Source | Real? |
+| Step | Source | What it gives |
 |---|---|---|
-| Residential buildings (≈525k tagged as homes) | OpenStreetMap (Geofabrik Denmark extract) | Real |
-| + untyped buildings with an address at them (≈1.17M) | OSM `building=yes` + address within 12 m, 50–3000 m² footprint; <350 m² = house, else apartments | **Inferred** |
-| Addresses (≈2.6M) — labels + "where homes are" mask | OpenStreetMap (imported from DAR) | Real |
-| Price trend over time, per province and house/flat | Danmarks Statistik **EJ56** (price index, quarterly) | Real |
-| Price level per region (relative) | Danmarks Statistik **EJ131** (avg. sale price, last 12 months) | Real |
-| National level for houses (18,600 kr/m², Q1 2026) | Finans Danmark via Bolius | Real (one anchor) |
-| Apartment level in Byen København (62,000 kr/m²) | Assumption | Approximate |
-| Local variation (cities, coasts, neighbourhoods) | Hand-made smooth price field | **Simulated** |
-| Individual sales, sizes, dates | Random draws around the level above | **Simulated** |
+| Every home that exists today | **BBR** (building register) via Datafordeleren | Location, size, year built, kind of home, number of homes per building |
+| Its public valuation | **VUR** (Vurderingsstyrelsen's property valuations) via Datafordeleren | The tax authority's estimate of market value on 1 January 2020, 2022 or 2024, for owner-occupied homes |
+| Brought up to today's prices | **Danmarks Statistik** EJ56 (price index per province and type, quarterly) | Valuation × index now ÷ index on the valuation date |
+| Homes without a valuation | Nearby valued buildings | Rentals, co-ops and social housing: kr/m² from the nearest valued buildings of the same kind |
+| Address labels, land use | OpenStreetMap | Street names on the map; sharp edges at residential areas |
 
-## How it works
+Individual sale prices are not open data in Denmark (the trade records in the owner register need
+special approval), so the estimate rests on the public valuations rather than on sales.
 
-```
-Geofabrik .osm.pbf ──osmium──▶ residential buildings + addresses (GeoJSON)
-DST API (EJ56, EJ131) ───────▶ calibration.json (price index, regional levels)
-                                   │
-                    scripts/build_dk.py  (place buildings, calibrate, simulate sales)
-                                   │
-              ┌────────────────────┴────────────────────┐
-   surface_input.npz                               homes.geojsonseq
-              │                                         │
- scripts/render_tiles.py                           tippecanoe
- (multi-scale smoothing + home mask)          (vector tiles, zoom 14)
-              │                                         │
-   site/tiles/price*/{z}/{x}/{y}.webp         site/tiles/homes/{z}/{x}/{y}.pbf
-              └──────────────── site/index.html (MapLibre) ┘
-```
+## How accurate it is
 
-**Smoothing.** Each pixel's price is a kernel-weighted average of nearby sales. It starts from a wide
-average (several km) and refines towards finer scales only where enough sales support the detail
-(confidence = n / (n + 6)). This gives a continuous surface without holes or blobs.
+Every part of the estimate is tested on data it never saw. The evaluations are dbt models
+(`dbt/models/marts/evaluation/`), each with a test that fails the build below a threshold. National
+figures, 3.27 million homes:
 
-**Where colour goes.** Only inside OSM `landuse=residential`/`farmyard` areas (86 % of homes), plus
-spots outside them where homes were actually sold (e.g. city centres mapped as retail). Never on parks,
-forest, fields or water. Edges are sharp and anti-aliased (polygons drawn at 2× and downsampled).
+**Bringing a valuation up to today's prices.** Roll each 2020 valuation forward to 2022 with DST's
+index and compare with the actual 2022 valuation (1.24 million properties):
 
-**Look** (inspired by Housemetric's UK map). Dark basemap, nearly opaque colour, a stepped 15-colour
-scale instead of a gradient, and from zoom 12 each pixel takes the value of the nearest home, so the
-map reads as small flat patches rather than a blur. Roads from the basemap cut through the patches.
+| | Typical error | Assuming no price change |
+|---|---|---|
+| Houses | 6.9% | 13.4% |
+| Flats | 6.1% | 19.2% |
+| Holiday homes | 9.3% | 27.6% |
 
-**Calibration.** Regional factors are blended spatially (σ ≈ 15 km) so region borders don't create
-visible steps. Resulting average house levels: Hovedstaden ≈ 37k, Midtjylland ≈ 17k, Sjælland ≈ 16k,
-Syddanmark ≈ 13k, Nordjylland ≈ 12k kr/m² (national 18.6k) — close to Finans Danmark's published figures.
+**Estimating homes without a valuation** (47% of homes: rentals, co-ops, social housing). Hide one
+in five 2 km squares, estimate the valued homes in them only from homes outside, and compare
+(358,000 homes):
 
-**2026 price level.** Sales from 2021–26 are converted to 2026 prices with DST's index for their
-province before smoothing, so the map shows "today's level" rather than a mix of old and new prices.
+| | Typical error | Within ±20% | Baseline (median of the kind in the province) |
+|---|---|---|---|
+| Houses | 12.9% | 68% | 34.0% |
+| Flats | 13.4% | 67% | 18.3% |
+| Holiday homes | 21.8% | 47% | 31.3% |
 
-**Accuracy check** (`scripts/evaluate.py`). Hide 10 % of sales, estimate them from the rest with the
-same smoothing: median error 6–10 % (Copenhagen highest), close to the ~5–6 % per-sale noise built into
-the simulation. Smoothing parameters barely matter at this level; the 2026 adjustment mattered more.
+**Against actual sales.** Individual sale prices are not open data, but DST publishes average sale
+prices per province. The average estimate across all homes in each of the 11 provinces, against the
+average price of homes sold in the last four quarters: houses −10% to +9%, flats −11% to +21%.
 
-## Data pipeline (dbt)
+*Typical error* is the median absolute difference. The map's "How the estimates are made" box shows
+the same figures, read from the evaluation models at export time.
 
-Real data flows through a small warehouse (DuckDB locally; built to move to Snowflake):
+**What the estimate is not.** Not a sale price: the valuations are themselves model estimates, and
+how close they are to actual sale prices cannot be tested with open data. For co-op flats the
+estimate is the value as an owner-occupied flat, not the regulated price of the co-op share.
+
+## Pipeline
 
 ```
-ingest/load_dst.py  ──►  raw.*  ──►  dbt staging (views)  ──►  dbt marts (tables)
- Danmarks Statistik       as delivered     typed, decoded           fct_price_index_quarterly
- EJ56, EJEN77, BOL101     + _loaded_at     stg_dst__*, stg_bbr__*   fct_property_sales_quarterly, dim_area
-ingest/load_bbr.py                                                  dim_residential_building
- BBR via Datafordeleren (GraphQL BBR/v2, API key in .env), per municipality
+Datafordeleren (GraphQL, API key in .env)        Danmarks Statistik API
+  ingest/load_bbr.py      buildings, units          ingest/load_dst.py   EJ56, EJEN77, BOL101
+  ingest/load_vur.py      property links,
+                          valuation cross-refs,
+                          valuations since 2020
+  ingest/load_bbr_all.py  runs the per-municipality loads in parallel, resumable
+        │                                              │
+        └──────────────► raw.*  (as delivered, JSON payload + _loaded_at)
+                              │
+                   dbt staging      typed, decoded, placeholders → null           (views)
+                              │
+                   dbt intermediate int_home_units        home → property (BFE)
+                                    int_bfe_valuations    latest owner-home valuation per BFE
+                                    int_home_valuation    home's share, rolled to today's prices
+                                    int_home_value_predictions   k-nearest-neighbours (Python model)
+                              │
+                   dbt marts        fct_home_value, fct_property_valuations,
+                                    fct_price_index_quarterly, dim_residential_building, ...
+                   dbt evaluation   eval_nearby_holdout, eval_index_rollforward, eval_dst_sale_prices
+                              │
+   scripts/export_map_data.py  ──►  build/map/{homes.geojsonseq, surface_input.npz}, site/data/accuracy.json
+   scripts/render_tiles.py     ──►  site/tiles/price*/   (pre-rendered colour, WebP)
+   tippecanoe                  ──►  site/tiles/homes/    (building dots, vector tiles)
+   site/index.html             MapLibre, no build step
 ```
 
-BBR is checked against Danmarks Statistik: a test compares current dwelling units per municipality
-and use with DST's dwelling count (BOL101) and fails beyond 5%. For Aarhus the gaps are 0.0–1.1%.
+**Linking homes to valuations.** A valuation belongs to a property (BFE number), not a building.
+BBR links an owner-occupied flat to its own BFE, a building on leased land to its own BFE, and every
+other building to the BFE of the plot it stands on. A property with several homes has one valuation,
+split by residential area.
 
-87 dbt checks: grain, keys, accepted codes, relationships, value ranges, source freshness, recency of
-each time series, and a check that the year-on-year change computed from DST's index matches the
-change DST publishes. Rules for models and tests: [CONVENTIONS.md](CONVENTIONS.md).
+**Estimating homes without a valuation.** A Gaussian-weighted average of log kr/m² over the 64
+nearest valued *buildings* of the same kind, with a bandwidth that adapts to density. Houses first get
+a size and age adjustment (bigger houses cost less per m²). Where no valued building of the same kind
+is near, the estimate falls back to all kinds, shifted by the province's typical gap between kinds.
+
+**Checks along the way.** BBR's home counts are reconciled with DST's dwelling statistics per
+municipality and kind (fails beyond 5%); estimates are compared with DST's average sale prices per
+province (warns on large gaps); BBR placeholder values (negative areas, year 0, coordinate 0,0) are
+cleaned in staging; every model has grain, key, range and relationship tests. Rules for models and
+tests: [CONVENTIONS.md](CONVENTIONS.md).
+
+**The map.** The colour is pre-rendered: each pixel is a multi-scale kernel average of the estimates
+of nearby homes, painted only inside residential areas and around homes (never on parks, fields or
+water), with sharp edges. From zoom 14.5 each building is a dot; dots with a gold ring are estimated
+from neighbours rather than their own valuation.
+
+## Run it
 
 ```bash
-make setup   # once: Python 3.12 env with dbt-duckdb + sqlfluff (needs uv)
-make load-bbr  # BBR for Aarhus (KOMMUNE=0101 for Copenhagen); needs the Datafordeler key
-make all     # load DST -> dbt build (models + tests) -> source freshness -> sqlfluff lint
-make docs    # dbt docs with lineage graph on http://localhost:8081
-```
-
-Findings from real data so far: DST stopped updating EJ131 after 2025M09 (replaced by EJEN77);
-EJEN77's price per m² is only published for farmland; its "price in % of taxable value" looks like
-it is delivered in tenths of a percent despite metadata saying 0 decimals (kept as-is, test warns).
-
-## Run it (map)
-
-```bash
-# one-time
+make setup               # Python 3.12 environment (needs uv)
 brew install osmium-tool tippecanoe
-make setup   # Python 3.12 env (needs uv)
+# API key: create a user and an IT system on Datafordeler Administration, then
+echo "DATAFORDELER_API_KEY=..." > .env     # git-ignored; personal keys expire after 14 days
+
+make load                # Danmarks Statistik
+make load-national       # BBR + property links for all municipalities (~2-3 h, resumable)
+make load-valuations     # all valuations since 2020 (~20 min)
+make build               # dbt: 155 models and tests, incl. evaluations (~3 min)
+make lint
+
 curl -L -o raw/dk/denmark-latest.osm.pbf https://download.geofabrik.de/europe/denmark-latest.osm.pbf
-
-# pipeline (≈20–30 min on a laptop)
-scripts/dk_extract.sh
-osmium tags-filter raw/dk/denmark-latest.osm.pbf wr/landuse -o raw/dk/landuse_all.osm.pbf --overwrite
-osmium export raw/dk/landuse_all.osm.pbf -f geojsonseq --geometry-types=polygon -o raw/dk/landuse_all.geojsonseq --overwrite
-.venv/bin/python -I scripts/prep_landuse.py raw/dk/landuse_all.geojsonseq build/dk
-# optional: real homes from BBR for the municipalities loaded with `make load-bbr` (see dbt pipeline)
-.venv/bin/python -I scripts/export_bbr_homes.py warehouse/boligkort.duckdb build/dk/bbr_homes.csv
-.venv/bin/python -I scripts/build_dk.py raw/dk build/dk
-scripts/render_all.sh
-
-# quick preview of one area (re-renders in place)
-BBOX=10.05,56.08,10.32,56.25 .venv/bin/python -I scripts/render_tiles.py build/dk/surface_input.npz site/tiles/price 11 14 all
-
-# view
-python3 -I scripts/serve.py 8765 site      # then open http://localhost:8765
+make osm                 # address labels + land use
+make map                 # export + render tiles (~30-45 min)
+python3 -I scripts/serve.py 8765 site      # http://localhost:8765
 ```
 
-`site/copenhagen.html` is the earlier Copenhagen-only version, which computes everything live in the
-browser (with a sales-period slider).
+One municipality is enough to try it: `make load-bbr KOMMUNE=0751`, then
+`.venv/bin/python -I ingest/load_vur.py links --kommune 0751` and `make load-valuations`.
 
-## Known limitations
+## Findings from the data
 
-- **Simulated prices.** Don't read anything into a specific street or building.
-- **OSM coverage / inferred homes.** Most Danish buildings are only tagged `building=yes`; homes are
-  inferred from address + footprint, so some shops/offices may appear as homes and some homes are
-  missed. BBR's residential units would fix this.
-- **Residential areas come from OSM land use**, which is incomplete in places; BBR's residential units
-  would be exact. Untagged buildings in industrial areas, and large ones on farms, are not counted as homes.
-- **Fixed period (2021–2026)** in the Denmark version: the surface is pre-rendered. Live filtering for
-  the whole country needs a tile server or pre-rendering more variants.
+- **BBR v2, not v1.** Datafordeleren's own guide still documents BBR/v1, which returns 404.
+- **The valuation register can't be filtered by municipality** and its `in` filter takes 100 values,
+  so valuations are scanned nationally. Rows come back ordered by id, and new-system valuations sit
+  above id 10¹⁴, which allows a parallel scan of 5.6 million rows in about 20 minutes.
+- **2024 valuations are almost the 2022 ones** (median +0.3%), while prices fell 1.5% in between,
+  which is why the index test uses 2020 → 2022.
+- **DST stopped updating EJ131** after September 2025 (replaced by EJEN77), and EJEN77's price per m²
+  is only published for farmland.
+- **Historical BBR records carry placeholders** (negative areas, build year 1 or 12, coordinate 0,0).
+- **The service drops connections under load** (incomplete reads), so the client retries them.
 
-## Next steps towards the real thing
+## Limitations
 
-1. Create a (free) Datafordeleren user → pull **real sales** (EJF handelsoplysninger), **BBR** (m²,
-   year built, residential units) and **DAR** addresses.
-2. Move the pipeline into **dbt + Snowflake**: staging (raw sales/BBR), intermediate (clean sales:
-   drop family transfers / non-market sales, join m²), marts (sales per building, H3/grid aggregates),
-   with tests (unique sale ids, price > 0, m² plausible, sale date within building lifetime).
-3. Replace the simulated price field with the real sales; keep the same smoothing and tiles.
-4. GDPR before going public: privacy notice, objection handling, respect protected addresses
-   (see the discussion in the project notes).
+- Public valuations lag: the latest is from 1 January 2024 at best, 2020 for many flats. The index
+  adjustment is tested, but local price changes since then (a new metro line, say) are not captured.
+- The price index is per province, so it can't see local differences within one: in West and South
+  Jutland the 2022 valuations rose about 8% less than the index (the test's bias by province shows it).
+- Holiday homes are the weakest (22% typical error from neighbours): they have few valued neighbours.
+- In central Copenhagen, flats estimated from neighbours barely beat the baseline (12.0% vs 12.2%):
+  prices vary within a few streets more than a 2 km held-out square lets the method see.
+- Personal Datafordeler keys expire after 14 days, so reloads need a fresh key.
