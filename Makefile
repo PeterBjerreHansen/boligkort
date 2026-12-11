@@ -4,7 +4,7 @@ PY := .venv/bin/python
 DBT := cd dbt && ../.venv/bin/dbt
 WORKERS ?= 4
 
-.PHONY: setup load load-bbr load-national load-valuations build test freshness lint docs osm map all
+.PHONY: setup load load-bbr load-national load-valuations build test freshness lint docs osm map serve deploy all
 
 setup:            ## Create the Python 3.12 environment (needs uv)
 	uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
@@ -38,8 +38,14 @@ osm:              ## Address labels and land use from OpenStreetMap (needs raw/d
 	scripts/osm_extract.sh
 	$(PY) -I scripts/prep_landuse.py raw/dk/landuse_all.geojsonseq build/map
 
-map:              ## Export the marts and render all map tiles (~30-45 min)
+map:              ## Export the marts, render all map tiles and pack them into PMTiles (~30-45 min)
 	$(PY) -I scripts/export_map_data.py
 	scripts/render_all.sh
+
+serve:            ## Serve the map on http://localhost:8765
+	python3 -I scripts/serve.py 8765 site
+
+deploy:           ## Archives to Cloudflare R2, page to Cloudflare Pages (needs TILE_URL; see README "Hosting")
+	scripts/deploy.sh
 
 all: load build freshness lint

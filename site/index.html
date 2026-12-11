@@ -6,6 +6,9 @@
 <title>Boligkort · estimated home values in Denmark</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
+<!-- Where the tile archives live: the local folder in development, the R2 bucket when deployed. -->
+<meta name="tile-base" content="pmtiles/">
 <style>
   :root { --bg: #1d2026; --fg: #e8eaed; --muted: #9aa0a6; --line: #343942; --chip: #282c34; --accent: #8ab4f8; }
   * { box-sizing: border-box; }
@@ -157,25 +160,29 @@ let ACC = null;   // accuracy figures from the dbt evaluation models (site/data/
 const map = new maplibregl.Map({
   container: 'map', style: 'https://tiles.openfreemap.org/styles/dark',
   center: [10.9, 56.05], zoom: 6.6, minZoom: 6, maxZoom: 18,
-  maxBounds: [[5.5, 53.8], [17.5, 58.6]], attributionControl: false,
+  maxBounds: [[5.5, 53.8], [17.5, 58.6]], attributionControl: false, hash: true,
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
+// Tiles come from PMTiles archives (one file per layer, read with HTTP range requests).
+maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
+const TILE_BASE = new URL(document.querySelector('meta[name="tile-base"]').content, location.href).href.replace(/\/$/, '');
 let TILE_V = '';  // build version, so re-rendered tiles are not served from the browser cache
-const priceTiles = type => [`${location.origin}/tiles/${type === 'all' ? 'price' : `price-${type}`}/{z}/{x}/{y}.webp?v=${TILE_V}`];
+const archive = name => `pmtiles://${TILE_BASE}/${name}.pmtiles?v=${TILE_V}`;
+const priceUrl = type => archive(type === 'all' ? 'price' : `price-${type}`);
 
 map.on('load', async () => {
-  try { TILE_V = (await (await fetch('tiles/version.txt', { cache: 'no-store' })).text()).trim(); } catch (e) {}
+  try { TILE_V = (await (await fetch(`${TILE_BASE}/version.json`, { cache: 'no-store' })).json()).version; } catch (e) {}
   try { ACC = await (await fetch(`data/accuracy.json?v=${TILE_V}`)).json(); } catch (e) {}
   // Colour sits above the basemap's buildings and below its roads; dots sit below street names.
   const layers = map.getStyle().layers;
   const firstRoad = (layers.find(l => /^(aeroway|road|highway|railway|tunnel|bridge)/.test(l.id)) || {}).id;
   const roadIdx = layers.findIndex(l => l.id === firstRoad);
   const firstName = (layers.find((l, i) => i > roadIdx && l.type === 'symbol' && /name|place/.test(l.id)) || {}).id;
-  map.addSource('price', { type: 'raster', tiles: priceTiles('all'), tileSize: 256, minzoom: 6, maxzoom: 14, bounds: [7.8, 54.5, 15.3, 57.8] });
+  map.addSource('price', { type: 'raster', url: priceUrl('all'), tileSize: 256 });
   map.addLayer({ id: 'price', type: 'raster', source: 'price', maxzoom: POINTS_ZOOM,
                  paint: { 'raster-resampling': 'nearest', 'raster-fade-duration': 150 } }, firstRoad);
-  map.addSource('homes', { type: 'vector', tiles: [`${location.origin}/tiles/homes/{z}/{x}/{y}.pbf?v=${TILE_V}`], minzoom: 14, maxzoom: 14 });
+  map.addSource('homes', { type: 'vector', url: archive('homes') });
   map.addLayer({ id: 'homes', type: 'circle', source: 'homes', 'source-layer': 'homes', minzoom: POINTS_ZOOM,
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 14.5, ['case', ['==', ['get', 't'], 2], 4.5, 3.5], 18, ['case', ['==', ['get', 't'], 2], 12, 9]],
@@ -302,7 +309,7 @@ function renderAbout() {
 document.querySelectorAll('#typeSeg button').forEach(btn => btn.onclick = () => {
   document.querySelectorAll('#typeSeg button').forEach(x => x.classList.remove('on'));
   btn.classList.add('on'); state.type = btn.dataset.v;
-  map.getSource('price').setTiles(priceTiles(state.type));
+  map.getSource('price').setUrl(priceUrl(state.type));
   map.setFilter('homes', TYPE_FILTER[state.type]);
 });
 </script>

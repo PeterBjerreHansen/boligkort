@@ -2,6 +2,7 @@
 raw/
 build/
 site/tiles/
+site/pmtiles/
 .venv/
 __pycache__/
 *.pyc

@@ -83,6 +83,7 @@ Datafordeleren (GraphQL, API key in .env)        Danmarks Statistik API
    scripts/export_map_data.py  ──►  build/map/{homes.geojsonseq, surface_input.npz}, site/data/accuracy.json
    scripts/render_tiles.py     ──►  site/tiles/price*/   (pre-rendered colour, WebP)
    tippecanoe                  ──►  site/tiles/homes/    (building dots, vector tiles)
+   scripts/pack_tiles.py       ──►  site/pmtiles/*.pmtiles  (one archive per layer, 240 MB)
    site/index.html             MapLibre, no build step
 ```
 
@@ -123,12 +124,30 @@ make lint
 
 curl -L -o raw/dk/denmark-latest.osm.pbf https://download.geofabrik.de/europe/denmark-latest.osm.pbf
 make osm                 # address labels + land use
-make map                 # export + render tiles (~30-45 min)
+make map                 # export + render tiles + pack archives (~30-45 min)
 python3 -I scripts/serve.py 8765 site      # http://localhost:8765
 ```
 
 One municipality is enough to try it: `make load-bbr KOMMUNE=0751`, then
 `.venv/bin/python -I ingest/load_vur.py links --kommune 0751` and `make load-valuations`.
+
+## Hosting
+
+The page is static: `index.html`, a JSON file with the accuracy figures, and four PMTiles archives.
+The map reads single tiles from the archives with HTTP range requests, so no tile server is
+needed. Archives go to Cloudflare R2 (free tier: 10 GB, no egress fees), the page to Cloudflare Pages.
+
+One-time setup (Cloudflare dashboard, needs Node for `npx wrangler`):
+
+1. R2 → create bucket `boligkort-tiles` → Settings → enable public access (r2.dev URL, or connect
+   a custom domain) → CORS policy: paste the rules from `deploy/r2-cors.json`.
+2. `npx wrangler login`, and `npx wrangler pages project create boligkort --production-branch main`.
+
+Then, after each `make map`:
+
+```bash
+TILE_URL=https://pub-xxxx.r2.dev make deploy
+```
 
 ## Findings from the data
 

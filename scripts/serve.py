@@ -1,32 +1,61 @@
-"""Tiny local server for the demo.
+"""Tiny local server for the map.
 
 Usage: python3 -I scripts/serve.py [port] [directory]
 
-- Missing tiles under /tiles/ return 204 (no content) instead of 404: empty sea/countryside tiles
-  are intentionally not written, and 204 tells the map "nothing here" without console errors.
-- HTML/JSON are sent with no-cache so edits show up on reload; tiles are cacheable.
+- Supports HTTP range requests (single range), which the map uses to read single tiles out of the
+  PMTiles archives in site/pmtiles/ (Python's built-in server always sends the whole file).
+- HTML/JSON are sent with no-cache so edits show up on reload; archives are cacheable.
 """
 import functools
 import http.server
 import os
+import re
 import sys
+
+RANGE = re.compile(r"bytes=(\d*)-(\d*)$")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def send_head(self):
+        match = RANGE.match(self.headers.get("Range", ""))
         path = self.translate_path(self.path)
-        if self.path.startswith("/tiles/") and not os.path.exists(path):
-            self.send_response(204)
-            self.send_header("Cache-Control", "public, max-age=3600")
-            self.end_headers()
+        if not match or not os.path.isfile(path):
+            return super().send_head()
+        size = os.path.getsize(path)
+        start, end = match.groups()
+        if start:
+            first, last = int(start), min(int(end) if end else size - 1, size - 1)
+        else:  # suffix range: the last N bytes
+            first, last = max(size - int(end), 0), size - 1
+        if first > last:
+            self.send_error(416)
             return None
-        return super().send_head()
+        f = open(path, "rb")
+        f.seek(first)
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+        self.send_header("Content-Length", str(last - first + 1))
+        self.end_headers()
+        self._remaining = last - first + 1
+        return f
+
+    def copyfile(self, source, outputfile):
+        remaining = getattr(self, "_remaining", None)
+        if remaining is None:
+            return super().copyfile(source, outputfile)
+        while remaining > 0:
+            chunk = source.read(min(remaining, 1 << 16))
+            if not chunk:
+                break
+            outputfile.write(chunk)
+            remaining -= len(chunk)
+        self._remaining = None
 
     def end_headers(self):
-        if self.path.startswith("/tiles/"):
-            self.send_header("Cache-Control", "public, max-age=3600")
-        else:
-            self.send_header("Cache-Control", "no-store")
+        self.send_header("Accept-Ranges", "bytes")
+        cacheable = self.path.split("?")[0].endswith(".pmtiles")
+        self.send_header("Cache-Control", "public, max-age=3600" if cacheable else "no-store")
         super().end_headers()
 
     def log_message(self, fmt, *args):
