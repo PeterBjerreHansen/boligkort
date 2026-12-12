@@ -4,21 +4,35 @@
    "province_code": "all",
    "kind_group": "all",
    "homes": 357739,
-   "median_abs_error": 0.1369081032809627,
-   "p80_abs_error": 0.2969910889918381,
-   "share_within_20pct": 0.6507397851506266,
-   "median_bias": 0.01211026366477208,
+   "median_abs_error": 0.09822664845101858,
+   "p80_abs_error": 0.2092666391454702,
+   "share_within_20pct": 0.7842533243509934,
+   "median_bias": -0.0011848195516040994,
+   "nearby_only_median_abs_error": 0.1369081032809627,
    "baseline_median_abs_error": 0.2968621321366747,
    "baseline_share_within_20pct": 0.3454082445581835
   },
   {
    "province_code": "all",
+   "kind_group": "house",
+   "homes": 246229,
+   "median_abs_error": 0.09562679524194695,
+   "p80_abs_error": 0.20087521897063998,
+   "share_within_20pct": 0.7984599701903513,
+   "median_bias": -0.006004208473454842,
+   "nearby_only_median_abs_error": 0.1292416119174472,
+   "baseline_median_abs_error": 0.3397141250833031,
+   "baseline_share_within_20pct": 0.2894825548574701
+  },
+  {
+   "province_code": "all",
    "kind_group": "flat",
    "homes": 73536,
-   "median_abs_error": 0.13411961471852785,
-   "p80_abs_error": 0.2825354320433553,
-   "share_within_20pct": 0.6646812445604874,
-   "median_bias": 0.06204474901852053,
+   "median_abs_error": 0.08742741557624084,
+   "p80_abs_error": 0.18080694960746846,
+   "share_within_20pct": 0.833156549173194,
+   "median_bias": 0.010147342216388022,
+   "nearby_only_median_abs_error": 0.13411961471852785,
    "baseline_median_abs_error": 0.18342312964410024,
    "baseline_share_within_20pct": 0.5407147519582245
   },
@@ -26,23 +40,13 @@
    "province_code": "all",
    "kind_group": "cottage",
    "homes": 37974,
-   "median_abs_error": 0.21752568750251927,
-   "p80_abs_error": 0.4513656045775915,
-   "share_within_20pct": 0.4680307578869753,
-   "median_bias": -0.04408623992364502,
+   "median_abs_error": 0.15713279299530092,
+   "p80_abs_error": 0.3302082702538473,
+   "share_within_20pct": 0.5974350871649023,
+   "median_bias": 0.013601075848478139,
+   "nearby_only_median_abs_error": 0.21752568750251927,
    "baseline_median_abs_error": 0.3131732636612199,
    "baseline_share_within_20pct": 0.3298309369568652
-  },
-  {
-   "province_code": "all",
-   "kind_group": "house",
-   "homes": 246229,
-   "median_abs_error": 0.12924161191746097,
-   "p80_abs_error": 0.27839738186412694,
-   "share_within_20pct": 0.6747539891726807,
-   "median_bias": 0.0034763497576821845,
-   "baseline_median_abs_error": 0.3397141250833031,
-   "baseline_share_within_20pct": 0.2894825548574701
   }
  ],
  "index_rollforward": [
@@ -132,17 +136,17 @@
    "property_type": "house",
    "provinces": 11,
    "sales": 57148.0,
-   "min_ratio": 0.8970811789024781,
-   "max_ratio": 1.0890537772085764,
-   "weighted_ratio": 0.9838845068929108
+   "min_ratio": 0.8970811789024783,
+   "max_ratio": 1.0890537772085809,
+   "weighted_ratio": 0.9838845068929112
   },
   {
    "property_type": "flat",
    "provinces": 10,
    "sales": 20563.0,
-   "min_ratio": 0.8928849133869414,
-   "max_ratio": 1.2140952201719415,
-   "weighted_ratio": 1.07127614792452
+   "min_ratio": 0.8928849133869412,
+   "max_ratio": 1.2140952201719404,
+   "weighted_ratio": 1.0712761479245196
   }
  ],
  "coverage": [

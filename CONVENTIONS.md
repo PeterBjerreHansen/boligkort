@@ -21,7 +21,7 @@ or model looks the same no matter who (or what) writes it.
 - Columns: `snake_case`, English. Codes end in `_code`, labels in `_name`, dates of a period's first day
   in `_start` (`quarter_start`), amounts carry the unit (`avg_price_dkk`, `pct_change_yoy`).
 - Source-system field names (Danish) only appear in raw and in the first CTE of a staging model.
-- Python models (`.py`) only where SQL is the wrong tool (nearest-neighbour search); they read refs
+- Python models (`.py`) only where SQL is the wrong tool (nearest-neighbour search, model training); they read refs
   and return one table, and their parameters are module constants documented in the docstring.
 
 ## SQL style
@@ -56,8 +56,10 @@ explicit aliases, one select target per line, CTEs instead of subqueries. Stagin
   fields with `payload ->> '$.field'`. BBR is bitemporal: loaders fetch "as of now". Historical BBR
   records carry placeholder values (negative areas, year 0/1/12, coordinate 0,0): staging turns them
   into `null`, and only current statuses (`bbr_livscyklus.is_current`) reach the marts.
-- **Valuations**: only new-system owner-home valuations (`is_owner_home_valuation`) are used; the old
-  system's frozen values are not market estimates. A valuation is the value on 1 January of its year.
+- **Valuations**: only new-system owner-home valuations (`is_owner_home_valuation`) are used as values;
+  the old system's frozen values are not market estimates. The one exception is the old land value
+  per m² of plot, used only as a relative feature of the site (`int_home_features`), never as a value
+  or a training target. A valuation is the value on 1 January of its year.
 
 ## Secrets
 

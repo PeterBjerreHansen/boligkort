@@ -8,3 +8,4 @@ dbt-core==1.12.8
 dbt-duckdb==1.11.1
 sqlfluff==4.6.0
 pmtiles==3.8.1
+lightgbm==4.7.0

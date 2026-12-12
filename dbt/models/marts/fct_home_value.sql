@@ -3,7 +3,8 @@
 --                                          valuation, rolled forward with DST's price index
 --   estimate_source = 'nearby_valuations' no usable valuation of its own (rentals, co-ops,
 --                                          social housing, missing data): kr/m² predicted from
---                                          nearby valued buildings of the same kind
+--                                          nearby valued buildings of the same kind and the
+--                                          home's own facts (int_home_value_predictions)
 -- Values are estimates of what the home would sell for as an owner-occupied home. For co-op
 -- (andels) flats that is not the regulated price a co-op share sells for.
 with predictions as (

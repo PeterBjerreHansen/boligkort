@@ -299,11 +299,11 @@ function renderAbout() {
     <table><tr><th>Type</th><th class="num">Properties</th><th class="num">Typical error</th><th class="num">No adjustment</th></tr>
       ${roll.map(r => `<tr><td>${name[r.property_type]}</td><td class="num">${fmt(r.properties)}</td><td class="num">${pct(r.median_abs_error)}</td><td class="num">${pct(r.unchanged_median_abs_error)}</td></tr>`).join('')}</table>
     <h3>4 · Homes without a valuation</h3>
-    <p>Rented, co-op and social housing have no valuation of their own. Their kr per m² is estimated from the nearest valued buildings of the same kind, weighted by distance (dots with a gold ring on the map).
+    <p>Rented, co-op and social housing have no valuation of their own. Their kr per m² is estimated from the nearest valued buildings of the same kind, weighted by distance, then adjusted for the home's own facts: the building's age, size, floors and number of homes, and how the old valuation system rated its site (dots with a gold ring on the map).
        <b>Test:</b> one in five 2 km squares was hidden, and the homes in it estimated only from homes outside it:</p>
-    <table><tr><th>Type</th><th class="num">Homes</th><th class="num">Typical error</th><th class="num">Within ±20%</th><th class="num">Baseline</th></tr>
-      ${hold.map(r => `<tr><td>${name[r.kind_group]}</td><td class="num">${fmt(r.homes)}</td><td class="num">${pct(r.median_abs_error)}</td><td class="num">${pct(r.share_within_20pct)}</td><td class="num">${pct(r.baseline_median_abs_error)}</td></tr>`).join('')}</table>
-    <p class="sub">Typical error = median absolute difference. Baseline = the median kr per m² of the home's type in its region.</p>
+    <table><tr><th>Type</th><th class="num">Homes</th><th class="num">Typical error</th><th class="num">Within ±20%</th><th class="num">Neighbours only</th><th class="num">Baseline</th></tr>
+      ${hold.map(r => `<tr><td>${name[r.kind_group]}</td><td class="num">${fmt(r.homes)}</td><td class="num">${pct(r.median_abs_error)}</td><td class="num">${pct(r.share_within_20pct)}</td><td class="num">${pct(r.nearby_only_median_abs_error)}</td><td class="num">${pct(r.baseline_median_abs_error)}</td></tr>`).join('')}</table>
+    <p class="sub">Typical error = median absolute difference. Neighbours only = the distance-weighted average before the home's own facts are added. Baseline = the median kr per m² of the home's type in its region.</p>
     <h3>5 · Checked against actual sales</h3>
     <p>Individual sale prices are not open, but Danmarks Statistik publishes the average sale price per region. The average estimate across all homes, compared with the average price of homes sold in the last year, in each of the 11 regions:</p>
     <table><tr><th>Type</th><th class="num">Sales</th><th class="num">Range over regions</th><th class="num">Overall</th></tr>

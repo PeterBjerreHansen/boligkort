@@ -34,10 +34,29 @@ models:
       - name: index_at_valuation_to_latest
         description: A missing index would leave the home without today's value.
         tests: [not_null]
+  - name: int_home_features
+    description: >
+      Facts beyond location that help predict a home's kr/m²: building facts from BBR and the
+      old valuation system's land value per m² of plot (a relative signal of the site, also for
+      rentals and co-ops).
+    columns:
+      - name: unit_id
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments: {to: ref('int_home_units'), field: unit_id}
+      - name: homes_in_building
+        tests: [not_null]
+      - name: old_land_value_dkk_per_m2
+        tests:
+          - value_between:
+              arguments: {min_value: 0, max_value: 1000000}
   - name: int_home_value_predictions
     description: >
-      kr/m² predicted from nearby valued buildings (k-nearest neighbours, Gaussian kernel), for
-      every home ('final') and for valued homes in held-out 2 km blocks ('holdout').
+      kr/m² predicted for every home ('final') and for valued homes in held-out 2 km blocks
+      ('holdout'): a nearby-valuations estimate (k-nearest neighbours, Gaussian kernel) refined by
+      a gradient-boosted model with the home's own facts (int_home_features).
     data_tests:
       - unique_combination_of_columns:
           arguments: {combination: [unit_id, split]}

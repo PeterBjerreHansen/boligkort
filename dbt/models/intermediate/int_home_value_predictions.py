@@ -1,34 +1,40 @@
-"""Predict kr/m² for every home from nearby homes that have their own public valuation, and
-score the method on areas it has not seen.
+"""Predict kr/m² for every home, and score the method on areas it has not seen.
 
-Method: a distance-weighted average of log(kr/m²) over the K nearest valued *buildings* of the
-same kind (houses, flats or cottages), with a Gaussian kernel whose width adapts to how dense the
-neighbourhood is. Buildings rather than homes, so one large block of flats does not outvote the
-street around it. Where too few valued buildings of the same kind are near (e.g. a rental block
-far from any owner-occupied flats), the prediction falls back to all kinds, shifted by the
-province's typical price gap between the kinds.
+Two steps.
 
-Houses also get a size and age adjustment: a linear model of log(kr/m²) on log(area), its square
-and build-decade, fitted on the training houses, removes those effects before the neighbours are
-averaged and adds the house's own back afterwards (bigger houses cost less per m²). On held-out
-blocks in Aarhus this cut the typical error for houses from 13% to 11%; for flats it did not
-help, so they are averaged as they are. K and the bandwidth were chosen on Aarhus as well.
+1. Nearby valuations. A distance-weighted average of log(kr/m²) over the K nearest valued
+   *buildings* of the same kind (houses, flats or cottages), with a Gaussian kernel whose width
+   adapts to how dense the neighbourhood is. Buildings rather than homes, so one large block of
+   flats does not outvote the street around it. Where too few valued buildings of the same kind
+   are near, it falls back to all kinds, shifted by the province's typical gap between kinds.
+   Houses get a size and age adjustment first (bigger houses cost less per m²).
+
+2. The home's own facts. A gradient-boosted model (LightGBM) takes the nearby estimate and
+   refines it with what the neighbours cannot know: the building's age, size, floors, heating,
+   how many homes it holds, and the old valuation system's land value of its site
+   (int_home_features). The neighbour average alone values a flat in a large 1960s block like
+   the smaller, newer flats around it: on held-out blocks it came out 26% too high for such
+   flats; with the second step, 7%. Overall the typical error fell from 13.7% to 9.8%.
+
+   The model is trained on valued homes whose nearby estimate was made *without their own 2 km
+   block* (out-of-fold), so it learns how far to trust a nearby estimate when the closest valued
+   buildings are some distance away, as for a whole rental estate.
 
 Output: one row per home and split.
-  split = 'final'    every home, predicted from all valued buildings. Fills homes without a
-                     valuation (rentals, co-ops, social housing) in fct_home_value.
-  split = 'holdout'  valued homes in held-out 2 km blocks (about one block in five), predicted
-                     only from buildings outside those blocks, next to a simple baseline (the
-                     median kr/m² of the home's kind in its province). Holding out whole blocks
-                     rather than random homes keeps a home's own neighbours out of its training
-                     data, which is what the method faces when it fills a whole rental estate.
+  split = 'final'    every home, from all valued homes. Fills homes without a valuation
+                     (rentals, co-ops, social housing) in fct_home_value.
+  split = 'holdout'  valued homes in held-out 2 km blocks (one block in five), predicted only
+                     from homes outside those blocks, next to the nearby-only estimate and a
+                     simple baseline (the median kr/m² of the home's kind in its province).
+                     Holding out whole blocks rather than random homes keeps a home's own
+                     neighbours out of its training data.
 """
 import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
 K = 64                     # neighbouring buildings
-BANDWIDTH_NEIGHBOUR = 12   # kernel width = distance to the 8th neighbour ...
+BANDWIDTH_NEIGHBOUR = 12   # kernel width = distance to the 12th neighbour ...
 MIN_BANDWIDTH_M = 150      # ... but never narrower than this
 FALLBACK_DISTANCE_M = 2500 # same-kind neighbours further away than this: use all kinds instead
 BLOCK_M = 2000             # held-out blocks
@@ -111,12 +117,74 @@ def house_adjustment(train_homes, homes):
     return np.where(homes["group"].to_numpy() == "house", adj, 0.0)
 
 
+GBM_TREES = 400
+GBM_PARAMS = dict(objective="l1", learning_rate=0.05, num_leaves=255, min_data_in_leaf=200,
+                  feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1, seed=0,
+                  deterministic=True, force_row_wise=True, verbose=-1)
+LAND_NEIGHBOURS = 32       # homes in the smoothed old land value
+NUMERIC = ["log_area", "rooms", "year_built", "year_rebuilt", "building_area_m2",
+           "building_residential_area_m2", "building_footprint_m2", "floors", "homes_in_building",
+           "knn", "knn_bandwidth", "x", "y", "log_old_land_m2", "old_land_smooth", "old_land_rel"]
+CATEGORICAL = ["group", "home_kind", "unit_use_code", "building_use_code", "dwelling_type_code",
+               "heating_installation_code", "heating_fuel_code", "province_code"]
+
+
+def buildings(df, adj):
+    """Valued buildings with their size/age-adjusted mean log kr/m²."""
+    d = df.assign(log_krm2=df["log_krm2"].to_numpy() - adj)
+    return (d[d["log_krm2"].notna()]
+            .groupby(["building_id", "group"], as_index=False)
+            .agg(x=("x", "first"), y=("y", "first"), province_code=("province_code", "first"),
+                 log_krm2=("log_krm2", "mean")))
+
+
+def nearby(train_homes, query):
+    """Step 1 for query homes, from the valued homes in train_homes: log kr/m² and bandwidth."""
+    pred, band = fit_predict(buildings(train_homes, house_adjustment(train_homes, train_homes)), query)
+    return pred + house_adjustment(train_homes, query), band
+
+
+def out_of_fold_nearby(homes, train_mask):
+    """Nearby estimate for every home, each made without its own fold of blocks."""
+    knn, band = np.full(len(homes), np.nan), np.full(len(homes), np.nan)
+    for k in range(HOLDOUT_EVERY):
+        query = (homes["fold"] == k).to_numpy()
+        train = train_mask & (homes["fold"] != k).to_numpy()
+        if query.any() and (train & homes["log_krm2"].notna().to_numpy()).any():
+            knn[query], band[query] = nearby(homes[train], homes[query])
+    return knn, band
+
+
+def add_land_features(homes):
+    """Old-system land value per m² of plot: own, smoothed over nearby homes, and the difference.
+    An input known for rentals too, so it may draw on every home."""
+    land = homes["old_land_value_dkk_per_m2"].astype(float)
+    homes["log_old_land_m2"] = np.log(land.where(land.between(5, 100_000)))
+    has = homes["log_old_land_m2"].notna().to_numpy()
+    homes["old_land_smooth"] = np.nan
+    if has.sum() >= LAND_NEIGHBOURS:
+        tree = cKDTree(homes.loc[has, ["x", "y"]].to_numpy())
+        dist, idx = tree.query(homes[["x", "y"]].to_numpy(), k=LAND_NEIGHBOURS, workers=-1)
+        w = np.exp(-0.5 * (dist / np.maximum(dist[:, [8]], 100)) ** 2) + 1e-12
+        homes["old_land_smooth"] = (w * homes.loc[has, "log_old_land_m2"].to_numpy()[idx]).sum(1) / w.sum(1)
+    homes["old_land_rel"] = homes["log_old_land_m2"] - homes["old_land_smooth"]
+
+
+def boosted(train, query):
+    """Step 2: LightGBM on the nearby estimate plus the home's own facts."""
+    import lightgbm as lgb
+    features = NUMERIC + CATEGORICAL
+    booster = lgb.train(GBM_PARAMS, lgb.Dataset(train[features], train["log_krm2"]), GBM_TREES)
+    return booster.predict(query[features])
+
+
 def model(dbt, session):
-    dbt.config(materialized="table")
+    dbt.config(materialized="table", packages=["lightgbm"])
     homes = dbt.ref("int_home_units").df()
     valued = dbt.ref("int_home_valuation").df()[["unit_id", "home_value_today_dkk"]]
+    features = dbt.ref("int_home_features").df()
 
-    homes = homes.merge(valued, on="unit_id", how="left")
+    homes = homes.merge(valued, on="unit_id", how="left").merge(features, on="unit_id", how="left")
     homes = homes[homes["utm32_x"].notna() & homes["utm32_y"].notna()].reset_index(drop=True)
     homes["x"], homes["y"] = homes["utm32_x"].astype(float), homes["utm32_y"].astype(float)
     homes["group"] = homes["home_kind"].map(KIND_GROUP).fillna("house")
@@ -124,40 +192,41 @@ def model(dbt, session):
     krm2 = homes["home_value_today_dkk"].astype(float) / area
     ok = area.between(*AREA_RANGE) & krm2.between(*KRM2_RANGE)
     homes["log_krm2"] = np.where(ok, np.log(krm2.where(ok, 1.0)), np.nan)
+    homes["log_area"] = np.log(area.clip(*AREA_RANGE))
+    for c in NUMERIC[1:9]:
+        homes[c] = pd.to_numeric(homes[c], errors="coerce").astype(float)
+    for c in CATEGORICAL:
+        homes[c] = homes[c].astype(str).astype("category")
+    add_land_features(homes)
 
-    def buildings(df, adj):
-        # Valued buildings with their size/age-adjusted mean log kr/m².
-        d = df.assign(log_krm2=df["log_krm2"].to_numpy() - adj)
-        return (d[d["log_krm2"].notna()]
-                .groupby(["building_id", "group"], as_index=False)
-                .agg(x=("x", "first"), y=("y", "first"), province_code=("province_code", "first"),
-                     log_krm2=("log_krm2", "mean")))
-
+    bx, by = np.floor(homes["x"] / BLOCK_M).astype(np.int64), np.floor(homes["y"] / BLOCK_M).astype(np.int64)
+    homes["fold"] = ((bx * 73856093) ^ (by * 19349663)) % HOLDOUT_EVERY
+    labelled = homes["log_krm2"].notna().to_numpy()
     out = []
 
-    # Final predictions for every home, from every valued building.
-    adj = house_adjustment(homes, homes)
-    pred, band = fit_predict(buildings(homes, adj), homes)
-    pred = pred + adj
+    # Final predictions for every home. Train on all valued homes (nearby estimate out-of-fold),
+    # then predict with the nearby estimate from all valued homes.
+    homes["knn"], homes["knn_bandwidth"] = out_of_fold_nearby(homes, np.ones(len(homes), bool))
+    train = homes[labelled]
+    homes["knn"], homes["knn_bandwidth"] = nearby(homes, homes)
+    pred = boosted(train, homes)
     out.append(pd.DataFrame({"unit_id": homes["unit_id"], "split": "final",
-                             "predicted_krm2": np.exp(pred), "bandwidth_m": band,
+                             "predicted_krm2": np.exp(pred), "nearby_only_krm2": np.exp(homes["knn"]),
+                             "bandwidth_m": homes["knn_bandwidth"],
                              "actual_krm2": np.exp(homes["log_krm2"]), "baseline_krm2": np.nan}))
 
-    # Held-out blocks: predict valued homes there from buildings outside them only.
-    bx, by = np.floor(homes["x"] / BLOCK_M).astype(np.int64), np.floor(homes["y"] / BLOCK_M).astype(np.int64)
-    held_out = ((bx * 73856093) ^ (by * 19349663)) % HOLDOUT_EVERY == 0
-    train_homes = homes[~held_out]
-    test = homes[held_out & homes["log_krm2"].notna()]
-    if len(test):
-        adj_train = house_adjustment(train_homes, train_homes)
-        adj_test = house_adjustment(train_homes, test)
-        pred, band = fit_predict(buildings(train_homes, adj_train), test)
-        pred = pred + adj_test
-        baseline = (train_homes[train_homes["log_krm2"].notna()]
-                    .groupby(["province_code", "group"])["log_krm2"].median())
+    # Held-out blocks (fold 0): predict valued homes there from homes outside them only.
+    held_out = (homes["fold"] == 0).to_numpy()
+    if (held_out & labelled).any():
+        homes["knn"], homes["knn_bandwidth"] = out_of_fold_nearby(homes, ~held_out)
+        test = homes[held_out & labelled]
+        train = homes[~held_out & labelled]
+        pred = boosted(train[train["knn"].notna()], test)
+        baseline = train.groupby(["province_code", "group"], observed=True)["log_krm2"].median()
         base = np.array([baseline.get((p, g), np.nan) for p, g in zip(test["province_code"], test["group"])])
         out.append(pd.DataFrame({"unit_id": test["unit_id"].to_numpy(), "split": "holdout",
-                                 "predicted_krm2": np.exp(pred), "bandwidth_m": band,
+                                 "predicted_krm2": np.exp(pred), "nearby_only_krm2": np.exp(test["knn"].to_numpy()),
+                                 "bandwidth_m": test["knn_bandwidth"].to_numpy(),
                                  "actual_krm2": np.exp(test["log_krm2"].to_numpy()),
                                  "baseline_krm2": np.exp(base)}))
 

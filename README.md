@@ -19,7 +19,7 @@ method has not seen. dbt tests fail the build if the estimates get worse.
 | Every home that exists today | **BBR** (building register) via Datafordeleren | Location, size, year built, kind of home, number of homes per building |
 | Its public valuation | **VUR** (Vurderingsstyrelsen's property valuations) via Datafordeleren | The tax authority's estimate of market value on 1 January 2020, 2022 or 2024, for owner-occupied homes |
 | Brought up to today's prices | **Danmarks Statistik** EJ56 (price index per province and type, quarterly) | Valuation × index now ÷ index on the valuation date |
-| Homes without a valuation | Nearby valued buildings | Rentals, co-ops and social housing: kr/m² from the nearest valued buildings of the same kind |
+| Homes without a valuation | Nearby valued buildings, BBR facts, old land values | Rentals, co-ops and social housing: kr/m² from the nearest valued buildings of the same kind, adjusted for the building's own facts |
 | Address labels, land use | OpenStreetMap | Street names on the map; sharp edges at residential areas |
 
 Individual sale prices are not open data in Denmark (the trade records in the owner register need
@@ -44,11 +44,17 @@ index and compare with the actual 2022 valuation (1.24 million properties):
 in five 2 km squares, estimate the valued homes in them only from homes outside, and compare
 (358,000 homes):
 
-| | Typical error | Within ±20% | Baseline (median of the kind in the province) |
-|---|---|---|---|
-| Houses | 12.9% | 68% | 34.0% |
-| Flats | 13.4% | 67% | 18.3% |
-| Holiday homes | 21.8% | 47% | 31.3% |
+| | Typical error | Within ±20% | Neighbours only | Baseline (median of the kind in the province) |
+|---|---|---|---|---|
+| Houses | 9.6% | 80% | 12.9% | 34.0% |
+| Flats | 8.7% | 83% | 13.4% | 18.3% |
+| Holiday homes | 15.7% | 60% | 21.8% | 31.3% |
+
+*Neighbours only* is the first step alone, before the home's own facts are added. That step valued
+flats in large 1950–79 blocks like the smaller, newer flats around them: 26% too high on held-out
+blocks. With the home's own facts the same flats come out 7% too high, and their typical error
+falls from 26% to 11%. Rental and social-housing flats are mostly such blocks, so the map now values
+them about 15% lower than before.
 
 **Against actual sales.** Individual sale prices are not open data, but DST publishes average sale
 prices per province. The average estimate across all homes in each of the 11 provinces, against the
@@ -78,7 +84,8 @@ Datafordeleren (GraphQL, API key in .env)        Danmarks Statistik API
                    dbt intermediate int_home_units        home → property (BFE)
                                     int_bfe_valuations    latest owner-home valuation per BFE
                                     int_home_valuation    home's share, rolled to today's prices
-                                    int_home_value_predictions   k-nearest-neighbours (Python model)
+                                    int_home_features     building facts, old-system land value
+                                    int_home_value_predictions   nearest neighbours + LightGBM (Python model)
                               │
                    dbt marts        fct_home_value, fct_property_valuations,
                                     fct_price_index_quarterly, dim_residential_building, ...
@@ -96,16 +103,29 @@ BBR links an owner-occupied flat to its own BFE, a building on leased land to it
 other building to the BFE of the plot it stands on. A property with several homes has one valuation,
 split by residential area.
 
-**Estimating homes without a valuation.** A Gaussian-weighted average of log kr/m² over the 64
-nearest valued *buildings* of the same kind, with a bandwidth that adapts to density. Houses first get
-a size and age adjustment (bigger houses cost less per m²). Where no valued building of the same kind
-is near, the estimate falls back to all kinds, shifted by the province's typical gap between kinds.
+**Estimating homes without a valuation.** Two steps. First, a Gaussian-weighted average of log kr/m²
+over the 64 nearest valued *buildings* of the same kind, with a bandwidth that adapts to density
+(houses first get a size and age adjustment; where no valued building of the same kind is near, it
+falls back to all kinds, shifted by the province's typical gap between kinds). Second, a
+gradient-boosted model (LightGBM) refines that with what the neighbours can't know: the building's
+age, size, floors, heating and number of homes, and the old valuation system's land value per m² of
+its plot. The old system's values are frozen and out of date, but it valued the land under nearly
+every property, rentals included, so it says how good a site is relative to its surroundings. The
+model is trained on valued homes whose neighbour estimate was made without their own 2 km block, so
+it learns how far to trust the neighbours when, as for a whole rental estate, none are close.
+
+Individual sale prices would be the better target, but they are not open data, so the model learns
+the public valuations: it gets better at matching them, not at predicting sales. Old-system
+property values (not land values) scored better still on the test (9.0%), but were left out: for a
+rental block they are the value of the whole block, so they would mislead exactly the homes the
+model is for.
 
 **Checks along the way.** BBR's home counts are reconciled with DST's dwelling statistics (fails
 beyond 2% nationally per kind of home, warns beyond 5% per municipality); average estimates must be
 within −20% / +25% of DST's average sale prices per province; BBR placeholder values (negative
 areas, year 0, coordinate 0,0) are cleaned in staging; every model has grain, key, range and
-relationship tests. Rules for models and
+relationship tests; adding the home's own facts must not make the estimate worse than the
+neighbours alone. Rules for models and
 tests: [CONVENTIONS.md](CONVENTIONS.md).
 
 **CI** (GitHub Actions, `make ci`): on every push and pull request, and weekly, lint the SQL, load
@@ -130,7 +150,7 @@ echo "DATAFORDELER_API_KEY=..." > .env     # git-ignored; personal keys expire a
 make load                # Danmarks Statistik
 make load-national       # BBR + property links for all municipalities (~2-3 h, resumable)
 make load-valuations     # all valuations since 2020 (~20 min)
-make build               # dbt: 156 models and tests, incl. evaluations (~3 min)
+make build               # dbt: 163 models and tests, incl. evaluations (~6 min)
 make lint
 
 curl -L -o raw/dk/denmark-latest.osm.pbf https://download.geofabrik.de/europe/denmark-latest.osm.pbf
@@ -198,7 +218,9 @@ TILE_URL=https://pub-xxxx.r2.dev make deploy
   adjustment is tested, but local price changes since then (a new metro line, say) are not captured.
 - The price index is per province, so it can't see local differences within one: in West and South
   Jutland the 2022 valuations rose about 8% less than the index (the test's bias by province shows it).
-- Holiday homes are the weakest (22% typical error from neighbours): they have few valued neighbours.
-- In central Copenhagen, flats estimated from neighbours barely beat the baseline (12.0% vs 12.2%):
-  prices vary within a few streets more than a 2 km held-out square lets the method see.
+- Holiday homes are the weakest (16% typical error): they have few valued neighbours, and their
+  value depends on things BBR doesn't record (distance to the beach, the view).
+- The estimate learns from owner homes and is applied to rentals, co-ops and social housing. That
+  can't be tested directly; the closest test, owner flats inside buildings that are mostly rentals
+  or co-ops, gives an 11% typical error (12% from neighbours alone).
 - Personal Datafordeler keys expire after 14 days, so reloads need a fresh key.

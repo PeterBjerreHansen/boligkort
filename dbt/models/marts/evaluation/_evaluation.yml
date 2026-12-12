@@ -3,8 +3,9 @@ version: 2
 models:
   - name: eval_nearby_holdout
     description: >
-      Accuracy of the nearby-valuations method on held-out 2 km blocks, overall, per kind and per
-      province x kind, next to a baseline (median kr/m² of the kind in the province).
+      Accuracy of the estimate for homes without a valuation, on held-out 2 km blocks, overall, per
+      kind and per province x kind, next to the nearby-valuations step alone and a baseline
+      (median kr/m² of the kind in the province).
   - name: eval_index_rollforward
     description: >
       Accuracy of rolling a valuation forward with DST's price index: 2022 valuations rolled to
